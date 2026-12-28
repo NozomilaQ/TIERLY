@@ -25,6 +25,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -164,6 +166,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TierlyApp() {
     val context = LocalContext.current
@@ -200,22 +203,26 @@ private fun TierlyApp() {
     }
 
     fun finishDrop(uri: String, dropX: Float, dropY: Float) {
-        val targetIndex = rowBounds.entries.firstOrNull { (_, rect) -> dropY >= rect.top && dropY <= rect.bottom }?.key
+        val targetIndex = rowBounds.entries.firstOrNull { (_, rect) ->
+            dropY >= rect.top && dropY <= rect.bottom
+        }?.key
         if (targetIndex != null) {
             updateList { current ->
-                val updatedRows = current.rows.toMutableList()
-                val target = updatedRows.getOrNull(targetIndex) ?: return@updateList current
-                val otherRects = itemBounds.filterKeys { it.first == targetIndex && it.second < target.items.size }
-                    .filter { (key, _) -> target.items.getOrNull(key.second) != uri }
-                val insertion = otherRects.values.count { dropX > it.center.x }
-                    .coerceIn(0, target.items.count { it != uri })
-                val rows = updatedRows.mapIndexed { index, row ->
+                if (targetIndex !in current.rows.indices) return@updateList current
+                val centers = itemBounds.entries
+                    .filter { (key, _) -> key.first == targetIndex }
+                    .filter { (key, _) -> current.rows[targetIndex].items.getOrNull(key.second) != uri }
+                    .sortedBy { it.key.second }
+                    .map { it.value.center }
+                val rows = current.rows.map { row ->
                     row.copy(items = row.items.filterNot { it == uri })
                 }.toMutableList()
-                val newTarget = rows[targetIndex]
-                val safeIndex = insertion.coerceIn(0, newTarget.items.size)
-                rows[targetIndex] = newTarget.copy(items = newTarget.items.toMutableList().apply {
-                    add(safeIndex, uri)
+                val target = rows[targetIndex]
+                val insertion = insertionIndexForDrop(
+                    centers.map { it.x to it.y }, dropX, dropY
+                ).coerceIn(0, target.items.size)
+                rows[targetIndex] = target.copy(items = target.items.toMutableList().apply {
+                    add(insertion, uri)
                 })
                 current.copy(images = current.images - uri, rows = rows)
             }
@@ -344,13 +351,6 @@ private fun TierlyApp() {
                 }
                 Spacer(Modifier.height(22.dp))
 
-                AnimatedContent(
-                    targetState = settingsOpen to (list?.id ?: "home"),
-                    transitionSpec = {
-                        (fadeIn(tween(240)) + scaleIn(initialScale = 0.97f)) togetherWith fadeOut(tween(170))
-                    },
-                    label = "tierlyPageTransition"
-                ) { _ ->
                 when {
                     settingsOpen && list == null -> {
                         Text("Настройки", color = palette.text, fontSize = 27.sp, fontWeight = FontWeight.Black)
@@ -414,58 +414,85 @@ private fun TierlyApp() {
                         Spacer(Modifier.height(15.dp))
                         list.rows.forEachIndexed { rowIndex, row ->
                             val hovered = draggedUri != null
-                            AnimatedVisibility(visible = true, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
-                                Column(Modifier.fillMaxWidth().padding(bottom = 9.dp)
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .padding(bottom = 10.dp)
                                     .onGloballyPositioned { coords ->
                                         val p = coords.positionInRoot()
-                                        rowBounds[rowIndex] = Rect(p.x, p.y, p.x + coords.size.width, p.y + coords.size.height)
+                                        rowBounds[rowIndex] = Rect(
+                                            p.x, p.y, p.x + coords.size.width, p.y + coords.size.height
+                                        )
                                     }
-                                    .clip(RoundedCornerShape(19.dp))
-                                    .background(palette.surface.copy(alpha = 0.84f))
-                                    .border(1.dp, if (hovered) Color(row.color).copy(alpha = 0.7f) else palette.border,
-                                        RoundedCornerShape(19.dp))
-                                    .padding(8.dp).animateContentSize()) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.size(width = 48.dp, height = 52.dp)
-                                            .clip(RoundedCornerShape(13.dp)).background(Color(row.color)),
-                                            contentAlignment = Alignment.Center) {
-                                            Text(row.name, color = Color(0xFF18131E), fontSize = 20.sp,
-                                                fontWeight = FontWeight.Black)
-                                        }
-                                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())
-                                            .padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically) {
-                                            row.items.forEachIndexed { itemIndex, item ->
-                                                Box(Modifier.onGloballyPositioned { coords ->
-                                                    val p = coords.positionInRoot()
-                                                    itemBounds[rowIndex to itemIndex] = Rect(p.x, p.y,
-                                                        p.x + coords.size.width, p.y + coords.size.height)
-                                                }) {
-                                                    if (item.startsWith("content://") || item.startsWith("file://")) {
-                                                        DraggableImage(item, palette, compact = true,
-                                                            onStart = { draggedUri = item },
-                                                            onFinish = { x, y -> finishDrop(item, x, y) },
-                                                            onCancel = { draggedUri = null })
-                                                    } else {
-                                                        Surface(shape = RoundedCornerShape(10.dp),
-                                                            color = palette.elevated,
-                                                            border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)) {
-                                                            Text(item, color = palette.text, fontSize = 11.sp,
-                                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp))
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(palette.surface.copy(alpha = 0.96f))
+                                    .border(
+                                        1.dp,
+                                        if (hovered) Color(row.color).copy(alpha = 0.75f) else palette.border,
+                                        RoundedCornerShape(18.dp)
+                                    )
+                                    .padding(9.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                ) {
+                                    Box(
+                                        Modifier.size(width = 48.dp, height = 64.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(row.color)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(row.name, color = Color(0xFF18131E), fontSize = 19.sp,
+                                            fontWeight = FontWeight.Black)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        if (row.items.isEmpty()) {
+                                            Box(Modifier.fillMaxWidth().height(64.dp),
+                                                contentAlignment = Alignment.CenterStart) {
+                                                Text("Перетащи сюда", color = palette.muted, fontSize = 12.sp)
+                                            }
+                                        } else {
+                                            FlowRow(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                                            ) {
+                                                row.items.forEachIndexed { itemIndex, item ->
+                                                    Box(Modifier.onGloballyPositioned { coords ->
+                                                        val p = coords.positionInRoot()
+                                                        itemBounds[rowIndex to itemIndex] = Rect(
+                                                            p.x, p.y, p.x + coords.size.width, p.y + coords.size.height
+                                                        )
+                                                    }) {
+                                                        if (item.startsWith("content://") || item.startsWith("file://")) {
+                                                            DraggableImage(item, palette, compact = true,
+                                                                onStart = { draggedUri = item },
+                                                                onFinish = { x, y -> finishDrop(item, x, y) },
+                                                                onCancel = { draggedUri = null })
+                                                        } else {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                color = palette.elevated,
+                                                                border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
+                                                            ) {
+                                                                Text(item, color = palette.text, fontSize = 11.sp,
+                                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp))
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
-                                            if (row.items.isEmpty()) Text("Перетащи сюда", color = palette.muted,
-                                                fontSize = 12.sp, modifier = Modifier.padding(horizontal = 5.dp))
-                                        }
-                                        IconButton(onClick = {
-                                            tierNameDraft = row.name; tierColorDraft = row.color
-                                            tierDialogIndex = rowIndex
-                                        }, modifier = Modifier.size(36.dp)) {
-                                            Text("•••", color = palette.muted, fontWeight = FontWeight.Bold)
                                         }
                                     }
+                                    IconButton(
+                                        onClick = {
+                                            tierNameDraft = row.name
+                                            tierColorDraft = row.color
+                                            tierDialogIndex = rowIndex
+                                        },
+                                        modifier = Modifier.size(36.dp)
+                                    ) { Text("•••", color = palette.muted, fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }
@@ -483,16 +510,31 @@ private fun TierlyApp() {
                             }
                             Spacer(Modifier.height(17.dp))
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Text("Перетаскивание: карточка вставляется между соседними элементами по месту отпускания.",
-                            color = palette.muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Удерживай изображение, чтобы переместить его. Карточки автоматически переносятся на новую строку.",
+                            color = palette.muted, fontSize = 12.sp
+                        )
                     }
-                }
                 }
                 Spacer(Modifier.height(90.dp))
             }
         }
     }
+}
+
+internal fun insertionIndexForDrop(
+    centers: List<Pair<Float, Float>>,
+    dropX: Float,
+    dropY: Float
+): Int {
+    if (centers.isEmpty()) return 0
+    val nearest = centers.indices.minByOrNull { index ->
+        val dx = centers[index].first - dropX
+        val dy = centers[index].second - dropY
+        dx * dx + dy * dy
+    } ?: return 0
+    return if (dropX >= centers[nearest].first) nearest + 1 else nearest
 }
 
 @Composable
