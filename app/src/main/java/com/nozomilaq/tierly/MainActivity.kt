@@ -18,6 +18,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -282,7 +284,7 @@ private fun TierlyApp() {
                                     .background(Color(color))
                                     .border(if (tierColorDraft == color) 3.dp else 0.dp,
                                         palette.text.copy(alpha = 0.8f), RoundedCornerShape(9.dp))
-                                    .pointerInput(color) { detectDragGesturesAfterLongPress(onDragStart = { tierColorDraft = color }) { _, _ -> } }
+                                    .clickable { tierColorDraft = color }
                                 )
                             }
                         }
@@ -487,18 +489,28 @@ private fun DraggableImage(
     onStart: () -> Unit, onFinish: (Float, Float) -> Unit, onCancel: () -> Unit
 ) {
     var dragging by remember(uri) { mutableStateOf(false) }
+    var origin by remember(uri) { mutableStateOf(Offset.Zero) }
+    var lastPosition by remember(uri) { mutableStateOf(Offset.Zero) }
     val scale by animateFloatAsState(if (dragging) 1.08f else 1f, label = "dragScale")
     AsyncImage(
         model = uri, contentDescription = "Перетаскиваемое изображение",
         modifier = Modifier.size(if (compact) 58.dp else 76.dp)
             .scale(scale).clip(RoundedCornerShape(if (compact) 11.dp else 15.dp))
             .border(1.dp, palette.border, RoundedCornerShape(if (compact) 11.dp else 15.dp))
-            .pointerInput(uri) {
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .pointerInput(uri, origin) {
                 detectDragGesturesAfterLongPress(
-                    onDragStart = { dragging = true; onStart() },
-                    onDragEnd = { dragging = false; onFinish(0f, 0f) },
+                    onDragStart = { offset ->
+                        dragging = true
+                        lastPosition = origin + offset
+                        onStart()
+                    },
+                    onDragEnd = { dragging = false; onFinish(lastPosition.x, lastPosition.y) },
                     onDragCancel = { dragging = false; onCancel() },
-                    onDrag = { change, _ -> change.consume() }
+                    onDrag = { change, _ ->
+                        lastPosition = origin + change.position
+                        change.consume()
+                    }
                 )
             }
     )
