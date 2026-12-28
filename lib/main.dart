@@ -64,7 +64,7 @@ class _HomeState extends State<Home>{
     if(result==null)return;
     final names=switch(result){'likes'=>['Love','Like','Maybe','Skip'],'food'=>['S','A','B','C','D'],'blank'=><String>[],_=>['S','A','B','C','D']};
     final b=Board(DateTime.now().microsecondsSinceEpoch.toString(),name.text.trim(),[],names.indexed.map((e)=>Tier(e.$2,tierColors[e.$1%tierColors.length])).toList());
-    s.boards.insert(0,b);await s.save();setState(()=>expanded=b.id);haptic();
+    s.boards.insert(0,b);await s.save();setState(()=>expanded=null);haptic();
   }
   Future<void> pickImages(Board b)async{
     final files=await picker.pickMultiImage(imageQuality:94,maxWidth:2400);if(files.isEmpty)return;
@@ -86,21 +86,41 @@ class Dashboard extends StatelessWidget{
  const Dashboard({super.key,required this.store,required this.expanded,required this.onNew,required this.onSettings,required this.onExpand,required this.onOpen,required this.onDelete});
  final Store store;final String? expanded;final VoidCallback onNew,onSettings;final ValueChanged<String> onExpand;final ValueChanged<Board> onOpen,onDelete;
  @override Widget build(BuildContext context){
-  final dark=store.dark;final ink=dark?Colors.white:const Color(0xFF29233B);final muted=dark?const Color(0xFFB9B0CB):const Color(0xFF777087);
-  return Column(children:[Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(21,29,21,15),children:[
-   Row(children:[Container(width:47,height:47,decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),gradient:const LinearGradient(colors:[Color(0xFF28203F),Color(0xFF59417F)])),child:const Icon(Icons.layers_rounded,color:Color(0xFFFFC85A))),const SizedBox(width:12),const Text('Tierly',style:TextStyle(fontSize:34,fontWeight:FontWeight.w900,letterSpacing:-1.5,color:Colors.white))]),
-   const SizedBox(height:8),Text('Your boards · '+store.boards.length.toString(),style:TextStyle(color:muted,fontSize:14)),const SizedBox(height:25),
-   if(store.boards.isEmpty)Glass(dark:dark,child:Column(children:[const Icon(Icons.auto_awesome,color:accent,size:32),const SizedBox(height:10),Text('Your first tier list starts here',style:TextStyle(color:ink,fontWeight:FontWeight.bold)),Text('Create a board and start sorting your favorites.',style:TextStyle(color:muted,fontSize:12))])),
-   ...store.boards.map((b){final open=expanded==b.id;final count=b.tiers.fold<int>(0,(n,t)=>n+t.items.length);return Padding(padding:const EdgeInsets.only(bottom:12),child:Glass(dark:dark,padding:EdgeInsets.zero,child:Column(children:[
-    InkWell(onTap:()=>onExpand(b.id),borderRadius:BorderRadius.circular(22),child:Padding(padding:const EdgeInsets.all(13),child:Row(children:[
-      Container(width:49,height:52,padding:const EdgeInsets.all(6),decoration:BoxDecoration(color:Colors.white.withOpacity(.08),borderRadius:BorderRadius.circular(12)),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:b.tiers.take(5).map((t)=>Container(height:6,margin:const EdgeInsets.symmetric(vertical:2),decoration:BoxDecoration(color:t.color,borderRadius:BorderRadius.circular(4)))).toList())),
-      const SizedBox(width:11),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(b.title,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:ink,fontWeight:FontWeight.w800,fontSize:15)),const SizedBox(height:4),Text(b.tiers.length.toString()+' tiers · '+count.toString()+' items',style:TextStyle(color:muted,fontSize:11)),const SizedBox(height:8),ClipRRect(borderRadius:BorderRadius.circular(4),child:Row(children:b.tiers.take(8).map((t)=>Expanded(child:Container(height:4,color:t.color))).toList()))])),
-      PopupMenuButton<String>(icon:Icon(Icons.more_horiz,color:muted),onSelected:(v){if(v=='open')onOpen(b);if(v=='delete')onDelete(b);},itemBuilder:(_)=>const[PopupMenuItem(value:'open',child:Text('Open board')),PopupMenuItem(value:'delete',child:Text('Delete board'))]),
-    ]))),
-    if(open)Padding(padding:const EdgeInsets.fromLTRB(13,0,13,13),child:Row(children:[Expanded(child:Pill(text:'Open board',icon:Icons.open_in_new,onTap:()=>onOpen(b),dark:dark)),const SizedBox(width:8),Expanded(child:Pill(text:'Delete',icon:Icons.delete_outline,onTap:()=>onDelete(b),dark:dark,subtle:true))])),
-   ])));}),
-  ])),Padding(padding:const EdgeInsets.fromLTRB(16,7,16,12),child:Row(children:[CircleAction(icon:Icons.settings_rounded,dark:dark,onTap:onSettings),const SizedBox(width:10),Expanded(child:Primary(text:'+  New board',dark:dark,onTap:onNew))]))]);
+  final dark=store.dark,ink=dark?Colors.white:const Color(0xFF29233B),muted=dark?const Color(0xFFB9B0CB):const Color(0xFF777087);
+  return Column(children:[
+   Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(20,25,20,16),children:[
+    Row(children:[const LogoMark(size:48),const SizedBox(width:11),Text('Tierly',style:TextStyle(fontSize:34,fontWeight:FontWeight.w900,letterSpacing:-1.6,color:ink))]),
+    const SizedBox(height:8),Text('Your boards · '+store.boards.length.toString(),style:TextStyle(color:muted,fontSize:14,letterSpacing:.2)),const SizedBox(height:24),
+    if(store.boards.isEmpty)Glass(dark:dark,child:Column(children:[const Icon(Icons.auto_awesome,color:accent,size:32),const SizedBox(height:10),Text('Your first tier list starts here',style:TextStyle(color:ink,fontWeight:FontWeight.bold)),Text('Create a board and start sorting your favorites.',style:TextStyle(color:muted,fontSize:12))])),
+    ...store.boards.map((b){
+     final count=b.tiers.fold<int>(0,(n,t)=>n+t.items.length);
+     final allImages=b.images.isNotEmpty?b.images:b.tiers.expand((t)=>t.items).toList();
+     final preview=allImages.isNotEmpty?allImages.first:null;
+     return Padding(padding:const EdgeInsets.only(bottom:13),child:Glass(dark:dark,padding:const EdgeInsets.fromLTRB(13,12,13,12),radius:24,child:Column(children:[
+      Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+       Container(width:49,height:49,padding:const EdgeInsets.all(5),decoration:BoxDecoration(color:Colors.white.withOpacity(.075),borderRadius:BorderRadius.circular(13)),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:b.tiers.take(5).map((t)=>Container(height:5,margin:const EdgeInsets.symmetric(vertical:1),decoration:BoxDecoration(color:t.color,borderRadius:BorderRadius.circular(5)))).toList())),
+       const SizedBox(width:10),
+       if(preview!=null)Padding(padding:const EdgeInsets.only(right:9),child:ClipRRect(borderRadius:BorderRadius.circular(8),child:Image.file(File(preview),width:38,height:43,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const SizedBox(width:38,height:43,child:Icon(Icons.image_outlined,color:Colors.white54))))),
+       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(b.title,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:ink,fontWeight:FontWeight.w800,fontSize:15)),
+        const SizedBox(height:3),Text(b.tiers.length.toString()+' tiers · '+count.toString()+' items',style:TextStyle(color:muted,fontSize:10.5)),
+       ])),
+       PopupMenuButton<String>(padding:EdgeInsets.zero,icon:Icon(Icons.more_horiz,color:muted,size:24),onSelected:(v){if(v=='open')onOpen(b);if(v=='delete')onDelete(b);},itemBuilder:(_)=>const[PopupMenuItem(value:'open',child:Text('Open board')),PopupMenuItem(value:'delete',child:Text('Delete'))]),
+      ]),
+      const SizedBox(height:9),
+      ClipRRect(borderRadius:BorderRadius.circular(5),child:Row(children:b.tiers.map((t)=>Expanded(child:Container(height:4,color:t.color))).toList())),
+      const SizedBox(height:8),
+      Row(children:[Expanded(child:Primary(text:'↗  Open board',dark:dark,onTap:()=>onOpen(b),height:43)),const SizedBox(width:8),Expanded(child:Pill(text:'Delete',icon:Icons.delete_outline,onTap:()=>onDelete(b),dark:dark,subtle:true))]),
+     ])));
+    }),
+   ])),
+   Padding(padding:const EdgeInsets.fromLTRB(16,6,16,12),child:Row(children:[CircleAction(icon:Icons.settings_rounded,dark:dark,onTap:onSettings,size:48),const SizedBox(width:10),Expanded(child:Primary(text:'+  New board',dark:dark,onTap:onNew,height:52))]))
+  ]);
  }
+}
+class LogoMark extends StatelessWidget{
+ const LogoMark({super.key,this.size=48});final double size;
+ @override Widget build(BuildContext context)=>Container(width:size,height:size,decoration:BoxDecoration(borderRadius:BorderRadius.circular(size*.34),gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF30214F),Color(0xFF594080)]),boxShadow:[BoxShadow(color:const Color(0xFF8C63F2).withOpacity(.22),blurRadius:18)]),child:Center(child:Transform.rotate(angle:-.08,child:Icon(Icons.layers_rounded,size:size*.48,color:const Color(0xFFFFC85A)))));
 }
 
 class Editor extends StatefulWidget{
@@ -111,28 +131,33 @@ class Editor extends StatefulWidget{
 class _EditorState extends State<Editor>{
  final capture=GlobalKey();Board get b=>widget.board;bool get dark=>widget.store.dark;Color get ink=>dark?Colors.white:const Color(0xFF29233B);
  Future<void> drop(String path,int i)async{b.images.remove(path);for(final t in b.tiers){t.items.remove(path);}b.tiers[i].items.add(path);await widget.onChanged();if(mounted)setState((){});if(widget.store.haptics)HapticFeedback.mediumImpact();}
- Future<void> rename()async{final c=TextEditingController(text:b.title);final v=await showDialog<String>(context:context,builder:(ctx)=>GlassDialog(title:'Rename board',dark:dark,child:TextField(controller:c,style:TextStyle(color:ink)),actions:[DialogAction(text:'Cancel',onTap:()=>Navigator.pop(ctx)),DialogAction(text:'Save',primary:true,onTap:()=>Navigator.pop(ctx,c.text.trim()))]));if(v!=null&&v.isNotEmpty){b.title=v;await widget.onChanged();setState((){});}}
+ Future<void> rename()async{final c=TextEditingController(text:b.title);final v=await showDialog<String>(context:context,builder:(ctx)=>GlassDialog(title:'Rename board',dark:dark,child:TextField(controller:c,style:TextStyle(color:ink)),actions:[DialogAction(text:'Cancel',onTap:()=>Navigator.pop(ctx)),DialogAction(text:'Save',primary:true,onTap:()=>Navigator.pop(ctx,c.text.trim()))]));if(v!=null&&v.isNotEmpty){b.title=v;await widget.onChanged();if(mounted)setState((){});}}
  @override Widget build(BuildContext context)=>Column(children:[
-  Expanded(child:RepaintBoundary(key:capture,child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,18),children:[
-   Row(children:[CircleAction(icon:Icons.chevron_left,dark:dark,onTap:widget.onBack,size:42),const Spacer(),Pill(text:'Share',icon:Icons.ios_share,onTap:()=>widget.onShare(capture),dark:dark,compact:true)]),
-   const SizedBox(height:12),GestureDetector(onLongPress:rename,child:Text(b.title,style:TextStyle(color:ink,fontSize:25,fontWeight:FontWeight.w900))),const SizedBox(height:4),
-   Text(b.tiers.length.toString()+' tiers · '+b.tiers.fold<int>(0,(n,t)=>n+t.items.length).toString()+' items',style:TextStyle(color:ink.withOpacity(.65),fontSize:11)),const SizedBox(height:15),
-   ...b.tiers.indexed.map((e){final i=e.$1,t=e.$2;return Padding(padding:const EdgeInsets.only(bottom:7),child:DragTarget<String>(onWillAcceptWithDetails:(_)=>true,onAcceptWithDetails:(d)=>drop(d.data,i),builder:(ctx,candidates,rejected)=>AnimatedContainer(duration:const Duration(milliseconds:180),padding:const EdgeInsets.all(7),decoration:BoxDecoration(borderRadius:BorderRadius.circular(15),gradient:LinearGradient(colors:[t.color.withOpacity(.28),dark?const Color(0xAA302A43):const Color(0x99FFFFFF)]),border:Border.all(color:candidates.isNotEmpty?t.color:t.color.withOpacity(.24),width:candidates.isNotEmpty?2:1)),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Container(width:37,height:49,alignment:Alignment.center,decoration:BoxDecoration(color:t.color,borderRadius:BorderRadius.circular(10)),child:Text(t.name,style:const TextStyle(color:Color(0xFF241D30),fontWeight:FontWeight.w900,fontSize:12))),
-    const SizedBox(width:7),Expanded(child:Wrap(spacing:5,runSpacing:5,children:[...t.items.map((p)=>DraggableThumb(path:p,dark:dark,showTitle:widget.store.titles,onLongPress:()async{t.items.remove(p);b.images.add(p);await widget.onChanged();setState((){});})),if(t.items.isEmpty&&candidates.isEmpty)Padding(padding:const EdgeInsets.only(top:15,left:5),child:Text('Drop items here',style:TextStyle(color:ink.withOpacity(.45),fontSize:10)))]))
+  Expanded(child:RepaintBoundary(key:capture,child:ListView(padding:const EdgeInsets.fromLTRB(14,10,14,12),children:[
+   Row(children:[CircleAction(icon:Icons.chevron_left,dark:dark,onTap:widget.onBack,size:40),const Spacer(),Pill(text:'Share',icon:Icons.ios_share,onTap:()=>widget.onShare(capture),dark:dark,compact:true)]),
+   const SizedBox(height:8),GestureDetector(onLongPress:rename,child:Text(b.title,style:TextStyle(color:ink,fontSize:24,fontWeight:FontWeight.w900,letterSpacing:-.5))),const SizedBox(height:3),
+   Text(b.tiers.length.toString()+' tiers · '+b.tiers.fold<int>(0,(n,t)=>n+t.items.length).toString()+' items · '+DateTime.now().day.toString()+' '+_month(DateTime.now().month),style:TextStyle(color:ink.withOpacity(.65),fontSize:10.5)),const SizedBox(height:13),
+   ...b.tiers.indexed.map((e){final i=e.$1,t=e.$2;return Padding(padding:const EdgeInsets.only(bottom:7),child:DragTarget<String>(onWillAcceptWithDetails:(_)=>true,onAcceptWithDetails:(d)=>drop(d.data,i),builder:(ctx,candidates,rejected)=>AnimatedContainer(duration:const Duration(milliseconds:170),constraints:const BoxConstraints(minHeight:57),padding:const EdgeInsets.all(5),decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),gradient:LinearGradient(colors:[t.color.withOpacity(dark ? .25 : .19),dark?const Color(0x99302A43):const Color(0x99FFFFFF)]),border:Border.all(color:candidates.isNotEmpty?t.color.withOpacity(.95):t.color.withOpacity(.17),width:candidates.isNotEmpty?2:1)),child:Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+    Container(width:35,height:45,alignment:Alignment.center,decoration:BoxDecoration(color:t.color,borderRadius:BorderRadius.circular(9)),child:Text(t.name,style:const TextStyle(color:Color(0xFF241D30),fontWeight:FontWeight.w900,fontSize:11))),
+    const SizedBox(width:7),Expanded(child:Wrap(spacing:4,runSpacing:4,children:t.items.map((p)=>DraggableThumb(path:p,dark:dark,showTitle:widget.store.titles,onRemove:()async{t.items.remove(p);b.images.add(p);await widget.onChanged();if(mounted)setState((){});})).toList())),
+    if(candidates.isNotEmpty)Icon(Icons.add_circle,color:t.color,size:19),
    ]))));}),
-   if(b.images.isNotEmpty)...[const SizedBox(height:13),Text('UNSORTED ITEMS  ·  '+b.images.length.toString(),style:TextStyle(color:ink.withOpacity(.65),fontSize:10,fontWeight:FontWeight.w800,letterSpacing:1)),const SizedBox(height:8),Wrap(spacing:6,runSpacing:7,children:b.images.map((p)=>DraggableThumb(path:p,dark:dark,showTitle:widget.store.titles,onLongPress:()async{b.images.remove(p);await widget.onChanged();setState((){});})).toList())],
+   if(b.images.isNotEmpty)...[const SizedBox(height:10),Text('UNSORTED ITEMS  ·  '+b.images.length.toString(),style:TextStyle(color:ink.withOpacity(.68),fontSize:10,fontWeight:FontWeight.w800,letterSpacing:.8)),const SizedBox(height:7),DragTarget<String>(onWillAcceptWithDetails:(_)=>true,onAcceptWithDetails:(d)async{for(final t in b.tiers){t.items.remove(d.data);}if(!b.images.contains(d.data))b.images.add(d.data);await widget.onChanged();if(mounted)setState((){});},builder:(ctx,candidates,_)=>Container(padding:const EdgeInsets.all(5),decoration:BoxDecoration(borderRadius:BorderRadius.circular(12),border:candidates.isEmpty?null:Border.all(color:accent,width:2)),child:Wrap(spacing:5,runSpacing:6,children:b.images.map((p)=>DraggableThumb(path:p,dark:dark,showTitle:widget.store.titles,onRemove:()async{b.images.remove(p);await widget.onChanged();if(mounted)setState((){});})).toList())))],
   ]))),
-  Padding(padding:const EdgeInsets.fromLTRB(16,8,16,12),child:Glass(dark:dark,padding:const EdgeInsets.all(7),child:Row(children:[Expanded(child:Pill(text:'Tiers',icon:Icons.tune,onTap:widget.onEdit,dark:dark,subtle:true)),const SizedBox(width:7),Expanded(flex:2,child:Primary(text:'+  Add items',dark:dark,onTap:widget.onPick))]))),
+  Padding(padding:const EdgeInsets.fromLTRB(14,6,14,10),child:Glass(dark:dark,padding:const EdgeInsets.all(6),radius:25,child:Row(children:[Expanded(child:Pill(text:'Tiers',icon:Icons.tune,onTap:widget.onEdit,dark:dark,subtle:true)),const SizedBox(width:7),Expanded(flex:2,child:Primary(text:'+  Add items',dark:dark,onTap:widget.onPick))]))),
  ]);
+ String _month(int m)=>const ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1];
 }
 class DraggableThumb extends StatelessWidget{
- const DraggableThumb({required this.path,required this.dark,required this.showTitle,required this.onLongPress});final String path;final bool dark,showTitle;final VoidCallback onLongPress;
- @override Widget build(BuildContext context)=>LongPressDraggable<String>(data:path,feedback:Material(color:Colors.transparent,child:Thumb(path:path,width:50,height:64)),childWhenDragging:Opacity(opacity:.25,child:Thumb(path:path,width:42,height:53)),child:GestureDetector(onLongPress:onLongPress,child:Thumb(path:path,width:42,height:53,title:showTitle?path.split(Platform.pathSeparator).last:null)));
+ const DraggableThumb({required this.path,required this.dark,required this.showTitle,required this.onRemove});final String path;final bool dark,showTitle;final VoidCallback onRemove;
+ @override Widget build(BuildContext context){
+  final thumb=Thumb(path:path,width:37,height:46,title:showTitle?path.split(Platform.pathSeparator).last:null);
+  return LongPressDraggable<String>(data:path,dragAnchorStrategy:pointerDragAnchorStrategy,feedback:Material(color:Colors.transparent,elevation:10,child:Thumb(path:path,width:57,height:70)),childWhenDragging:Opacity(opacity:.28,child:thumb),child:Stack(clipBehavior:Clip.none,children:[thumb,Positioned(right:-4,top:-5,child:PopupMenuButton<String>(padding:EdgeInsets.zero,iconSize:13,icon:Icon(Icons.more_horiz,color:dark?Colors.white70:Colors.black54),onSelected:(_)=>onRemove(),itemBuilder:(_)=>const[PopupMenuItem(value:'remove',child:Text('Remove'))]))]));
+ }
 }
 class Thumb extends StatelessWidget{
  const Thumb({required this.path,required this.width,required this.height,this.title});final String path;final double width,height;final String? title;
- @override Widget build(BuildContext context){final f=File(path);return Column(mainAxisSize:MainAxisSize.min,children:[ClipRRect(borderRadius:BorderRadius.circular(8),child:SizedBox(width:width,height:height,child:f.existsSync()?Image.file(f,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)):const Icon(Icons.image))),if(title!=null)SizedBox(width:width,child:Text(title!,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:8)))]);}
+ @override Widget build(BuildContext context){final f=File(path);return Column(mainAxisSize:MainAxisSize.min,children:[ClipRRect(borderRadius:BorderRadius.circular(7),child:SizedBox(width:width,height:height,child:f.existsSync()?Image.file(f,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)):const Icon(Icons.image))),if(title!=null)SizedBox(width:width,child:Text(title!,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:7)))]);}
 }
 
 class TierManager extends StatefulWidget{const TierManager({required this.board,required this.dark,required this.onChanged});final Board board;final bool dark;final Future<void> Function() onChanged;@override State<TierManager> createState()=>_TierManagerState();}
@@ -204,7 +229,7 @@ class Glass extends StatelessWidget{
    ),
  );
 }
-class Primary extends StatelessWidget{const Primary({required this.text,required this.dark,required this.onTap});final String text;final bool dark;final VoidCallback onTap;@override Widget build(BuildContext context)=>Material(color:Colors.transparent,child:InkWell(onTap:onTap,borderRadius:BorderRadius.circular(28),child:Ink(height:49,decoration:BoxDecoration(borderRadius:BorderRadius.circular(28),gradient:const LinearGradient(colors:[Color(0xFFB79AFF),Color(0xFF8F6BFA),Color(0xFF795CE8)]),boxShadow:[BoxShadow(color:accent.withOpacity(.3),blurRadius:17,offset:const Offset(0,6))]),child:Center(child:Text(text,style:const TextStyle(color:Color(0xFF211936),fontWeight:FontWeight.w900,fontSize:14))))));}
+class Primary extends StatelessWidget{const Primary({required this.text,required this.dark,required this.onTap,this.height=49});final String text;final bool dark;final VoidCallback onTap;final double height;@override Widget build(BuildContext context)=>Material(color:Colors.transparent,child:InkWell(onTap:onTap,borderRadius:BorderRadius.circular(28),child:Ink(height:height,decoration:BoxDecoration(borderRadius:BorderRadius.circular(28),gradient:const LinearGradient(colors:[Color(0xFFB79AFF),Color(0xFF8F6BFA),Color(0xFF795CE8)]),boxShadow:[BoxShadow(color:accent.withOpacity(.3),blurRadius:17,offset:const Offset(0,6))]),child:Center(child:Text(text,style:const TextStyle(color:Color(0xFF211936),fontWeight:FontWeight.w900,fontSize:14))))));}
 class Pill extends StatelessWidget{const Pill({required this.text,required this.icon,required this.onTap,required this.dark,this.subtle=false,this.compact=false});final String text;final IconData icon;final VoidCallback onTap;final bool dark,subtle,compact;@override Widget build(BuildContext context)=>Material(color:Colors.transparent,child:InkWell(onTap:onTap,borderRadius:BorderRadius.circular(24),child:Container(height:compact?38:47,padding:const EdgeInsets.symmetric(horizontal:12),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),color:subtle?(dark?Colors.white.withOpacity(.08):Colors.white.withOpacity(.6)):accent),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(icon,size:16,color:subtle?(dark?Colors.white:const Color(0xFF302743)):const Color(0xFF211936)),const SizedBox(width:6),Text(text,style:TextStyle(color:subtle?(dark?Colors.white:const Color(0xFF302743)):const Color(0xFF211936),fontSize:12,fontWeight:FontWeight.w800))]))));}
 class CircleAction extends StatelessWidget{const CircleAction({required this.icon,required this.dark,required this.onTap,this.size=46});final IconData icon;final bool dark;final VoidCallback onTap;final double size;@override Widget build(BuildContext context)=>Glass(dark:dark,padding:EdgeInsets.zero,radius:size/2,child:SizedBox(width:size,height:size,child:IconButton(onPressed:onTap,icon:Icon(icon,color:dark?Colors.white:const Color(0xFF302743)))));}
 class GlassDialog extends StatelessWidget{const GlassDialog({required this.title,required this.dark,required this.child,required this.actions});final String title;final bool dark;final Widget child;final List<Widget> actions;@override Widget build(BuildContext context)=>Dialog(backgroundColor:Colors.transparent,insetPadding:const EdgeInsets.symmetric(horizontal:26),child:Glass(dark:dark,radius:25,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:TextStyle(color:dark?Colors.white:const Color(0xFF29233B),fontSize:19,fontWeight:FontWeight.w900)),const SizedBox(height:14),child,const SizedBox(height:17),Row(children:actions.map((a)=>Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:a))).toList())])));}
