@@ -37,7 +37,7 @@ jobs:
       - name: Upload Test APK
         uses: actions/upload-artifact@v4
         with:
-          name: TIERLY-Test-3
+          name: TIERLY-Test-4
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
