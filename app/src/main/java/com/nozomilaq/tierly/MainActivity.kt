@@ -175,6 +175,7 @@ private fun TierlyApp() {
     var openedId by remember { mutableStateOf<String?>(null) }
     var settingsOpen by remember { mutableStateOf(false) }
     var createOpen by remember { mutableStateOf(false) }
+    var pendingTemplate by remember { mutableStateOf("classic") }
     var newTitle by remember { mutableStateOf("") }
     var tierDialogIndex by remember { mutableStateOf<Int?>(null) }
     var tierNameDraft by remember { mutableStateOf("") }
@@ -239,21 +240,27 @@ private fun TierlyApp() {
         if (createOpen) {
             AlertDialog(
                 onDismissRequest = { createOpen = false },
-                title = { Text("Новый тир-лист") },
-                text = { OutlinedTextField(value = newTitle, onValueChange = { newTitle = it },
-                    label = { Text("Название") }, singleLine = true) },
-                confirmButton = {
-                    TextButton(enabled = newTitle.isNotBlank(), onClick = {
-                        val created = TierList(UUID.randomUUID().toString(), newTitle.trim(),
-                            rows = listOf("S", "A", "B", "C", "D").mapIndexed { i, name ->
-                                TierRow(name, tierColors[i], emptyList())
-                            })
-                        lists.add(0, created); saveLists(context, lists)
-                        openedId = created.id; newTitle = ""; createOpen = false
-                    }) { Text("Создать") }
+                title = { Text("Новая доска") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Выбери макет — все тиры и цвета можно изменить позже.", color = palette.muted, fontSize = 13.sp)
+                        OutlinedTextField(value = newTitle, onValueChange = { newTitle = it }, label = { Text("Название доски") }, singleLine = true)
+                        listOf("classic" to "Классический · S / A / B / C / D", "likes" to "Нравится / не нравится", "food" to "Еда и снеки", "movies" to "Фильмы и сериалы", "blank" to "Пустая доска").forEach { (key, label) ->
+                            Surface(onClick = { pendingTemplate = key }, shape = RoundedCornerShape(13.dp), color = if (pendingTemplate == key) palette.accent.copy(alpha = 0.18f) else palette.elevated, border = androidx.compose.foundation.BorderStroke(1.dp, if (pendingTemplate == key) palette.accent else palette.border)) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (pendingTemplate == key) "●" else "○", color = palette.accent); Spacer(Modifier.width(10.dp)); Text(label, color = palette.text, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
                 },
+                confirmButton = { TextButton(enabled = newTitle.isNotBlank(), onClick = {
+                    val names = when (pendingTemplate) { "likes" -> listOf("❤️", "👍", "🤔", "👎", "❌"); "movies" -> listOf("Шедевр", "Отлично", "Хорошо", "Средне", "Слабо"); "blank" -> emptyList(); else -> listOf("S", "A", "B", "C", "D") }
+                    val created = TierList(UUID.randomUUID().toString(), newTitle.trim(), rows = names.mapIndexed { i, name -> TierRow(name, tierColors[i], emptyList()) })
+                    lists.add(0, created); saveLists(context, lists); openedId = created.id; newTitle = ""; createOpen = false
+                }) { Text("Создать доску") } },
                 dismissButton = { TextButton(onClick = { createOpen = false }) { Text("Отмена") } },
-                containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted
+                containerColor = palette.elevated, titleContentColor = palette.text, textContentColor = palette.muted
             )
         }
 
@@ -307,15 +314,7 @@ private fun TierlyApp() {
 
         Scaffold(
             containerColor = Color.Transparent,
-            floatingActionButton = {
-                if (list == null && !settingsOpen) {
-                    FloatingActionButton(onClick = { createOpen = true },
-                        containerColor = palette.accent, contentColor = Color.White,
-                        shape = RoundedCornerShape(22.dp)) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Создать тир-лист")
-                    }
-                }
-            }
+            floatingActionButton = { }
         ) { padding ->
             Column(Modifier.fillMaxSize().background(Brush.verticalGradient(palette.gradient))
                 .padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
@@ -354,22 +353,36 @@ private fun TierlyApp() {
                 ) { _ ->
                 when {
                     settingsOpen && list == null -> {
-                        Text("Внешний вид", color = palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(14.dp))
-                        ThemeChoice("Classic", "Светлая мягкая тема", 0, themeMode, palette) {
-                            themeMode = 0; prefs.edit().putInt(THEME_KEY, 0).apply()
+                        Text("Настройки", color = palette.text, fontSize = 27.sp, fontWeight = FontWeight.Black)
+                        Text("Всё необходимое — в одном месте", color = palette.muted, fontSize = 13.sp)
+                        Spacer(Modifier.height(20.dp))
+                        SettingsPanel("ВНЕШНИЙ ВИД", palette) {
+                            Text("Тема оформления", color = palette.text, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            ThemeChoice("Classic", "Светлая и спокойная", 0, themeMode, palette) { themeMode = 0; prefs.edit().putInt(THEME_KEY, 0).apply() }
+                            ThemeChoice("Dark", "Тёмная и минималистичная", 1, themeMode, palette) { themeMode = 1; prefs.edit().putInt(THEME_KEY, 1).apply() }
+                            ThemeChoice("Neon Glass", "Полупрозрачное стекло с неоновым свечением", 2, themeMode, palette) { themeMode = 2; prefs.edit().putInt(THEME_KEY, 2).apply() }
                         }
-                        ThemeChoice("Dark", "Спокойное тёмное стекло", 1, themeMode, palette) {
-                            themeMode = 1; prefs.edit().putInt(THEME_KEY, 1).apply()
+                        SettingsPanel("РЕДАКТОР", palette) {
+                            SettingsLine("Перетаскивание", "Удерживай изображение и перемещай между рангами", palette)
+                            SettingsLine("Автосохранение", "Изменения досок сохраняются автоматически", palette)
+                            SettingsLine("Изображения", "Добавление через системную галерею Android", palette)
                         }
-                        ThemeChoice("Neon Glass", "Фиолетово-синее сияние", 2, themeMode, palette) {
-                            themeMode = 2; prefs.edit().putInt(THEME_KEY, 2).apply()
+                        SettingsPanel("ДАННЫЕ И ПРИЛОЖЕНИЕ", palette) {
+                            SettingsLine("Хранение", "Доски хранятся локально на устройстве", palette)
+                            SettingsLine("Конфиденциальность", "Без аккаунта и облачной синхронизации", palette)
+                            SettingsLine("О TIERLY", "Offline-first редактор тир-листов · Test 7", palette)
                         }
                     }
                     list == null -> {
-                        Text("Твои доски · ${lists.size}", color = palette.muted,
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                        Text("ТВОИ ДОСКИ · ${lists.size}", color = palette.muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                         Spacer(Modifier.height(13.dp))
+                        Surface(onClick = { newTitle = ""; pendingTemplate = "classic"; createOpen = true }, shape = RoundedCornerShape(18.dp), color = palette.accent, contentColor = Color.White) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(9.dp)); Text("Новая доска", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            }
+                        }
+                        Spacer(Modifier.height(15.dp))
                         lists.forEach { board ->
                             Card(onClick = { openedId = board.id; settingsOpen = false },
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 13.dp).animateContentSize(),
