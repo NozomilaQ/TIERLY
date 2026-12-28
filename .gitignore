@@ -1,11 +1,8 @@
-*.iml
-.gradle/
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
 .idea/
+*.iml
 local.properties
-.DS_Store
-/build
-/captures
-.externalNativeBuild/
-.cxx/
-*.apk
-*.aab

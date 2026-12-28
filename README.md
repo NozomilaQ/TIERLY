@@ -1,33 +1,17 @@
 # TIERLY
 
-**A free, offline-first Android tier list maker.**
+An offline-first tier list maker for Android.
 
-TIERLY is a native Android app for creating, editing, organizing, and exporting tier lists. No account, subscription, watermark, or artificial item limits.
-
-## Product direction
-
-- Native Android UI built with Kotlin and Jetpack Compose.
-- One UI 9 × iOS-inspired visual language, plus a complete Classic theme.
-- Russian and English localization.
-- Local-first storage; core editing works offline.
-- Customizable tiers, colors, images, drag-and-drop ordering, undo/redo, and autosave.
-- Export tier lists as PNG or JPEG without watermarks.
-- Templates, duplication, and a local library.
-
-## Tech stack
-
-Kotlin · Jetpack Compose · Material 3 · Room · Coroutines/Flow · Coil · MVVM
+## Visual system
+- Flutter UI rendered by Impeller.
+- Custom GLSL fragment shader for animated aurora backgrounds.
+- Glass surfaces, blur, layered gradients, and motion.
+- Custom tier editor with drag and drop.
+- Local board storage with migration from the previous Android build.
+- Image import, board backup, and image sharing.
 
 ## Build
+Install Flutter stable, then run \`flutter pub get\` and \`flutter run\`.
+CI generates the Android platform, runs analysis and tests, then builds a versioned debug APK.
 
-Open the project in Android Studio (JDK 17, Android SDK 36) and run the `app` configuration.
-
-A GitHub Actions workflow builds the debug APK on pushes and pull requests. APKs are uploaded as workflow artifacts.
-
-## Status
-
-Early development. Features will be added incrementally and verified through CI before being described as complete.
-
-## License
-
-TBD.
+Current rebuild test version: **0.0.4**.
