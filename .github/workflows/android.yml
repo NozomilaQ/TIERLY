@@ -28,6 +28,11 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK 36
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Restore stable debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: tierly-debug-signing-v1
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -37,7 +42,7 @@ jobs:
       - name: Upload Test APK
         uses: actions/upload-artifact@v4
         with:
-          name: TIERLY-Test-5
+          name: TIERLY-Test-6
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
