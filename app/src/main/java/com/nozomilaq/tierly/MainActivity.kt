@@ -355,18 +355,22 @@ private fun TierlyApp() {
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        TierlyMark(modifier = Modifier.size(50.dp))
+                        Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text("TIERLY", color = palette.text, fontSize = 30.sp,
                                 fontWeight = FontWeight.Black, letterSpacing = (-1.2).sp)
                             Text(if (selectedTab == 0) "Собери свой рейтинг" else "Настрой приложение",
                                 color = palette.muted, fontSize = 14.sp)
                         }
-                        Box(
-                            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(16.dp))
-                                .background(Brush.linearGradient(listOf(palette.accent, Color(0xFF536DFF))))
-                                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp)),
-                            contentAlignment = Alignment.Center
-                        ) { Text("T", color = Color.White, fontWeight = FontWeight.Black, fontSize = 22.sp) }
+                        if (selectedTab == 0) {
+                            Box(
+                                modifier = Modifier.clip(RoundedCornerShape(18.dp))
+                                    .background(palette.elevated.copy(alpha = 0.82f))
+                                    .border(1.dp, palette.border, RoundedCornerShape(18.dp))
+                                    .padding(horizontal = 13.dp, vertical = 10.dp)
+                            ) { Text("✦", color = palette.accent, fontSize = 19.sp) }
+                        }
                     }
                     Spacer(Modifier.height(28.dp))
                     if (selectedTab == 0) {
@@ -382,23 +386,40 @@ private fun TierlyApp() {
                                 shape = RoundedCornerShape(22.dp),
                                 colors = CardDefaults.cardColors(containerColor = palette.surface)
                             ) {
-                                Row(Modifier.fillMaxWidth().padding(17.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
-                                            .background(palette.accent.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
-                                    ) { Icon(Icons.Outlined.Collections, null, tint = palette.accent) }
-                                    Spacer(Modifier.width(13.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(list.title, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                        Text(
-                                            if (list.rows.isNotEmpty()) "${list.rows.sumOf { it.items.size }} позиций · ${list.rows.size} рангов"
-                                            else "${list.images.size} изображений",
-                                            color = palette.muted, fontSize = 13.sp
-                                        )
+                                Column(Modifier.fillMaxWidth().padding(15.dp)) {
+                                    if (list.rows.isNotEmpty()) {
+                                        TierBoardPreview(list.rows, palette)
+                                        Spacer(Modifier.height(15.dp))
+                                    } else if (list.images.isNotEmpty()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            list.images.take(6).forEach { imageUri ->
+                                                AsyncImage(
+                                                    model = imageUri, contentDescription = null,
+                                                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(10.dp))
+                                                )
+                                            }
+                                            if (list.images.size > 6) {
+                                                Text("+${list.images.size - 6}", color = palette.muted,
+                                                    modifier = Modifier.padding(top = 12.dp), fontSize = 12.sp)
+                                            }
+                                        }
+                                        Spacer(Modifier.height(13.dp))
+                                    } else {
+                                        EmptyBoardPreview(palette)
+                                        Spacer(Modifier.height(13.dp))
                                     }
-                                    if (themeMode == 2) Text("✦", color = palette.accent, fontSize = 20.sp)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(list.title, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                            Text(
+                                                if (list.rows.isNotEmpty()) "${list.rows.sumOf { it.items.size }} позиций · ${list.rows.size} рангов"
+                                                else "${list.images.size} изображений",
+                                                color = palette.muted, fontSize = 13.sp
+                                            )
+                                        }
+                                        Text("•••", color = palette.muted, fontSize = 19.sp,
+                                            modifier = Modifier.padding(horizontal = 3.dp))
+                                    }
                                 }
                             }
                         }
@@ -521,6 +542,106 @@ private fun EmptyCard(palette: Palette, title: String, description: String) {
             ) { Icon(Icons.Outlined.Collections, null, tint = palette.accent) }
             Text(title, color = palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(description, color = palette.muted, fontSize = 14.sp, lineHeight = 20.sp)
+        }
+    }
+}
+
+@Composable
+private fun TierlyMark(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF201A34), Color(0xFF111827))))
+            .border(1.dp, Color(0xFF8C72D9).copy(alpha = 0.48f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 7.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            listOf(
+                Color(0xFFFF725E), Color(0xFFFFB84D), Color(0xFFE9D84D),
+                Color(0xFF70CDA2), Color(0xFF61A9F2)
+            ).forEachIndexed { index, color ->
+                Box(
+                    Modifier.fillMaxWidth(if (index % 2 == 0) 0.92f else 0.78f)
+                        .height(5.dp).clip(RoundedCornerShape(50)).background(color)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TierBoardPreview(rows: List<TierRow>, palette: Palette) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(17.dp))
+            .background(palette.background.copy(alpha = 0.92f))
+            .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(17.dp))
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        rows.take(5).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(row.color).copy(alpha = if (palette.background == Color(0xFFF3F5FA)) 0.17f else 0.13f))
+                    .padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(width = 31.dp, height = 26.dp)
+                        .clip(RoundedCornerShape(7.dp)).background(Color(row.color)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(row.name, color = Color(0xFF17121F), fontSize = 13.sp, fontWeight = FontWeight.Black)
+                }
+                Spacer(Modifier.width(6.dp))
+                val visible = row.items.take(7)
+                visible.forEach { item ->
+                    Box(
+                        Modifier.padding(end = 4.dp).size(width = 28.dp, height = 26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.elevated)
+                            .border(0.5.dp, palette.border, RoundedCornerShape(6.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(item.take(1).uppercase(), color = palette.muted,
+                            fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (row.items.size > visible.size) {
+                    Text("+${row.items.size - visible.size}", color = palette.muted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyBoardPreview(palette: Palette) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(17.dp))
+            .background(palette.background.copy(alpha = 0.75f))
+            .border(1.dp, palette.border, RoundedCornerShape(17.dp))
+            .padding(7.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        listOf(
+            Color(0xFFFF725E), Color(0xFFFFB84D), Color(0xFFE9D84D),
+            Color(0xFF70CDA2), Color(0xFF61A9F2)
+        ).forEachIndexed { index, color ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    .background(color.copy(alpha = 0.14f)).padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(width = 30.dp, height = 23.dp).clip(RoundedCornerShape(6.dp)).background(color))
+                Spacer(Modifier.width(7.dp))
+                repeat((4 - index.coerceAtMost(2))) {
+                    Box(Modifier.padding(end = 4.dp).size(23.dp).clip(RoundedCornerShape(6.dp))
+                        .background(palette.elevated))
+                }
+            }
         }
     }
 }
