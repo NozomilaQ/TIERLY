@@ -1,7 +1,7 @@
 name: tierly
 description: Offline-first tier list maker with a custom GPU visual system.
 publish_to: none
-version: 0.0.4+4
+version: 0.0.5+5
 environment:
   sdk: ">=3.5.0 <4.0.0"
 dependencies:

@@ -1,12 +1,19 @@
 name: TIERLY Android Build
 on:
   push:
-    branches: [main, flutter-rebuild]
+    branches: [flutter-rebuild]
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+# Keep only the newest queued build for this branch.
+concurrency:
+  group: tierly-android-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
   build:
     name: Build Flutter APK
@@ -45,11 +52,11 @@ jobs:
       - name: Test
         run: flutter test --no-pub
       - name: Build APK
-        run: flutter build apk --debug --build-name=0.0.4 --build-number=$GITHUB_RUN_NUMBER
+        run: flutter build apk --debug --build-name=0.0.5 --build-number=$GITHUB_RUN_NUMBER
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: TIERLY-0.0.4
+          name: TIERLY-0.0.5
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
