@@ -10,8 +10,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -32,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -74,6 +78,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,7 +90,6 @@ import java.util.UUID
 private const val PREFS = "tierly_preferences"
 private const val LISTS_KEY = "tier_lists"
 private const val THEME_KEY = "theme_mode"
-private const val SAMPLE_KEY = "sample_seeded"
 
 private data class TierRow(val name: String, val color: Long, val items: List<String>)
 private data class TierList(
@@ -100,17 +104,17 @@ private data class Palette(
 )
 
 private val classicPalette = Palette(
-    Color(0xFFF3F5FA), Color(0xEFFFFFFF), Color(0xFFE9ECF5), Color(0xFF171923),
+    Color(0xFFF3F5FA), Color(0xCFFFFFFF), Color(0xDDE9ECF5), Color(0xFF171923),
     Color(0xFF858A9B), Color(0xFF536DFE), Color(0xBFE3E6EF),
     listOf(Color(0xFFF7F8FC), Color(0xFFEFF1F8))
 )
 private val darkPalette = Palette(
-    Color(0xFF101116), Color(0xE61B1D25), Color(0xFF252834), Color(0xFFF2F3F8),
+    Color(0xFF101116), Color(0xB31B1D25), Color(0xCC252834), Color(0xFFF2F3F8),
     Color(0xFFA5A9B8), Color(0xFF818CF8), Color(0x80343847),
     listOf(Color(0xFF101116), Color(0xFF171827))
 )
 private val neonPalette = Palette(
-    Color(0xFF090713), Color(0xD9151126), Color(0xFF21183A), Color(0xFFF7F1FF),
+    Color(0xFF090713), Color(0xB3151126), Color(0xCC21183A), Color(0xFFF7F1FF),
     Color(0xFFB8AFCF), Color(0xFFB78CFF), Color(0x806946A8),
     listOf(Color(0xFF090713), Color(0xFF17102C), Color(0xFF101A35))
 )
@@ -119,14 +123,6 @@ private val tierColors = listOf(
     0xFFFF668A, 0xFFFFA45B, 0xFFFFD66E, 0xFF70CDA2, 0xFF73A9F5,
     0xFFB78CFF, 0xFF8C96A8, 0xFFFF83C7, 0xFF63D5D0, 0xFFB7C86B
 )
-private val sampleRows = listOf(
-    TierRow("S", tierColors[0], listOf("Red Dead Redemption 2", "Yakuza 0", "The Witcher 3")),
-    TierRow("A", tierColors[1], listOf("Resident Evil 4", "GTA V", "Marvel's Spider-Man")),
-    TierRow("B", tierColors[2], listOf("Devil May Cry 5", "Cyberpunk 2077", "Hades")),
-    TierRow("C", tierColors[3], listOf("Days Gone", "Far Cry 5")),
-    TierRow("D", tierColors[4], listOf("Just Cause 4"))
-)
-
 private fun loadLists(context: Context): List<TierList> = runCatching {
     val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LISTS_KEY, "[]") ?: "[]"
     val array = JSONArray(raw)
@@ -173,16 +169,7 @@ private fun TierlyApp() {
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     var themeMode by remember { mutableStateOf(prefs.getInt(THEME_KEY, 1)) }
     val lists = remember {
-        mutableStateListOf<TierList>().apply {
-            addAll(loadLists(context))
-            if (!prefs.getBoolean(SAMPLE_KEY, false)) {
-                if (none { it.title == "Мой игровой рейтинг" }) {
-                    add(0, TierList(UUID.randomUUID().toString(), "Мой игровой рейтинг", rows = sampleRows))
-                    saveLists(context, this)
-                }
-                prefs.edit().putBoolean(SAMPLE_KEY, true).apply()
-            }
-        }
+        mutableStateListOf<TierList>().apply { addAll(loadLists(context)) }
     }
     var openedId by remember { mutableStateOf<String?>(null) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -333,7 +320,11 @@ private fun TierlyApp() {
                 .padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TierlyMark(Modifier.size(48.dp))
+                    Image(
+                        painter = painterResource(id = R.drawable.tierly_logo),
+                        contentDescription = "TIERLY",
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("TIERLY", color = palette.text, fontSize = 27.sp,
@@ -353,6 +344,13 @@ private fun TierlyApp() {
                 }
                 Spacer(Modifier.height(22.dp))
 
+                AnimatedContent(
+                    targetState = settingsOpen to (list?.id ?: "home"),
+                    transitionSpec = {
+                        (fadeIn(tween(240)) + scaleIn(initialScale = 0.97f)) togetherWith fadeOut(tween(170))
+                    },
+                    label = "tierlyPageTransition"
+                ) { _ ->
                 when {
                     settingsOpen && list == null -> {
                         Text("Внешний вид", color = palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -374,13 +372,12 @@ private fun TierlyApp() {
                         lists.forEach { board ->
                             Card(onClick = { openedId = board.id; settingsOpen = false },
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 13.dp).animateContentSize(),
-                                shape = RoundedCornerShape(26.dp),
+                                shape = RoundedCornerShape(25.dp),
                                 colors = CardDefaults.cardColors(containerColor = palette.surface),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)) {
-                                Column(Modifier.padding(13.dp)) {
-                                    TierBoardPreview(board.rows, palette)
-                                    Spacer(Modifier.height(13.dp))
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 16.dp)) {
                                     Text(board.title, color = palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.height(4.dp))
                                     Text("${board.rows.sumOf { it.items.size }} элементов · ${board.rows.size} тиров",
                                         color = palette.muted, fontSize = 13.sp)
                                 }
@@ -401,20 +398,6 @@ private fun TierlyApp() {
                             }, icon = { Icon(Icons.Outlined.Add, null) })
                         }
                         Spacer(Modifier.height(15.dp))
-                        if (list.images.isNotEmpty()) {
-                            Text("КАРТИНКИ · ${list.images.size}", color = palette.muted,
-                                fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                            Spacer(Modifier.height(8.dp))
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                list.images.forEach { uri ->
-                                    DraggableImage(uri, palette, onStart = { draggedUri = uri },
-                                        onFinish = { x, y -> finishDrop(uri, x, y) },
-                                        onCancel = { draggedUri = null })
-                                }
-                            }
-                            Spacer(Modifier.height(17.dp))
-                        }
                         list.rows.forEachIndexed { rowIndex, row ->
                             val hovered = draggedUri != null
                             AnimatedVisibility(visible = true, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
@@ -472,10 +455,25 @@ private fun TierlyApp() {
                                 }
                             }
                         }
+                        if (list.images.isNotEmpty()) {
+                            Text("КАРТИНКИ · ${list.images.size}", color = palette.muted,
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                list.images.forEach { uri ->
+                                    DraggableImage(uri, palette, onStart = { draggedUri = uri },
+                                        onFinish = { x, y -> finishDrop(uri, x, y) },
+                                        onCancel = { draggedUri = null })
+                                }
+                            }
+                            Spacer(Modifier.height(17.dp))
+                        }
                         Spacer(Modifier.height(10.dp))
                         Text("Перетаскивание: карточка вставляется между соседними элементами по месту отпускания.",
                             color = palette.muted, fontSize = 12.sp)
                     }
+                }
                 }
                 Spacer(Modifier.height(90.dp))
             }
@@ -538,38 +536,6 @@ private fun TierlyMark(modifier: Modifier = Modifier) {
             tierColors.take(5).forEachIndexed { index, color ->
                 Box(Modifier.fillMaxWidth(if (index % 2 == 0) 0.92f else 0.78f)
                     .height(5.dp).clip(RoundedCornerShape(50)).background(Color(color)))
-            }
-        }
-    }
-}
-
-@Composable
-private fun TierBoardPreview(rows: List<TierRow>, palette: Palette) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-        .background(palette.background.copy(alpha = 0.8f))
-        .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(18.dp)).padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        rows.take(7).forEach { row ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
-                .background(Color(row.color).copy(alpha = 0.14f)).padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(width = 30.dp, height = 25.dp).clip(RoundedCornerShape(7.dp))
-                    .background(Color(row.color)), contentAlignment = Alignment.Center) {
-                    Text(row.name, color = Color(0xFF17121F), fontSize = 12.sp, fontWeight = FontWeight.Black)
-                }
-                Spacer(Modifier.width(6.dp))
-                row.items.take(7).forEach { item ->
-                    if (item.startsWith("content://") || item.startsWith("file://")) {
-                        AsyncImage(model = item, contentDescription = null,
-                            modifier = Modifier.padding(end = 4.dp).size(27.dp).clip(RoundedCornerShape(6.dp)))
-                    } else {
-                        Box(Modifier.padding(end = 4.dp).size(27.dp).clip(RoundedCornerShape(6.dp))
-                            .background(palette.elevated), contentAlignment = Alignment.Center) {
-                            Text(item.take(1), color = palette.muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                if (row.items.size > 7) Text("+${row.items.size - 7}", color = palette.muted, fontSize = 10.sp)
             }
         }
     }
