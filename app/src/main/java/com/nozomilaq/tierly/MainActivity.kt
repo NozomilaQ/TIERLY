@@ -216,7 +216,7 @@ private fun TierlyApp() {
             updateList { current ->
                 val updatedRows = current.rows.toMutableList()
                 val target = updatedRows.getOrNull(targetIndex) ?: return@updateList current
-                val otherRects = itemBounds.filterKeys { it.first == targetIndex }
+                val otherRects = itemBounds.filterKeys { it.first == targetIndex && it.second < target.items.size }
                     .filter { (key, _) -> target.items.getOrNull(key.second) != uri }
                 val insertion = otherRects.values.count { dropX > it.center.x }
                     .coerceIn(0, target.items.count { it != uri })
