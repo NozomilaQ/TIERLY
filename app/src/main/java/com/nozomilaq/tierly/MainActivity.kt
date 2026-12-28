@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowBack
@@ -59,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -69,47 +72,91 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-private val Accent = Color(0xFF6875F5)
-private val LightBackground = Color(0xFFF4F5FA)
-private val DarkBackground = Color(0xFF101116)
-private val LightSurface = Color.White
-private val DarkSurface = Color(0xFF1B1D25)
-private val LightText = Color(0xFF171923)
-private val DarkText = Color(0xFFF2F3F8)
-private val MutedLight = Color(0xFF858A9B)
-private val MutedDark = Color(0xFFA5A9B8)
 private const val PREFS = "tierly_preferences"
 private const val LISTS_KEY = "tier_lists"
-private const val DARK_KEY = "dark_theme"
+private const val THEME_KEY = "theme_mode"
+private const val SAMPLE_KEY = "sample_seeded"
 
+private data class TierRow(val name: String, val color: Long, val items: List<String>)
 private data class TierList(
     val id: String,
     val title: String,
-    val images: List<String> = emptyList()
+    val images: List<String> = emptyList(),
+    val rows: List<TierRow> = emptyList()
 )
 
-private fun loadLists(context: Context): List<TierList> {
-    return runCatching {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LISTS_KEY, "[]") ?: "[]"
-        val array = JSONArray(raw)
-        (0 until array.length()).mapNotNull { index ->
-            val item = array.optJSONObject(index) ?: return@mapNotNull null
-            val imagesJson = item.optJSONArray("images") ?: JSONArray()
-            TierList(
-                id = item.optString("id"),
-                title = item.optString("title"),
-                images = (0 until imagesJson.length()).map { imagesJson.optString(it) }
+private data class Palette(
+    val background: Color,
+    val surface: Color,
+    val elevated: Color,
+    val text: Color,
+    val muted: Color,
+    val accent: Color,
+    val border: Color,
+    val gradient: List<Color>
+)
+
+private val classicPalette = Palette(
+    Color(0xFFF3F5FA), Color.White, Color(0xFFE9ECF5), Color(0xFF171923),
+    Color(0xFF858A9B), Color(0xFF536DFE), Color(0xFFE3E6EF),
+    listOf(Color(0xFFF7F8FC), Color(0xFFEFF1F8))
+)
+private val darkPalette = Palette(
+    Color(0xFF101116), Color(0xFF1B1D25), Color(0xFF252834), Color(0xFFF2F3F8),
+    Color(0xFFA5A9B8), Color(0xFF818CF8), Color(0xFF343847),
+    listOf(Color(0xFF101116), Color(0xFF171827))
+)
+private val neonPalette = Palette(
+    Color(0xFF090713), Color(0xFF151126), Color(0xFF21183A), Color(0xFFF7F1FF),
+    Color(0xFFB8AFCF), Color(0xFFB78CFF), Color(0xFF6946A8),
+    listOf(Color(0xFF090713), Color(0xFF17102C), Color(0xFF101A35))
+)
+
+private val sampleRows = listOf(
+    TierRow("S", 0xFFFF668A, listOf("Red Dead Redemption 2", "Yakuza 0", "The Witcher 3")),
+    TierRow("A", 0xFFFFA45B, listOf("Resident Evil 4", "GTA V", "Marvel's Spider-Man")),
+    TierRow("B", 0xFFFFD66E, listOf("Devil May Cry 5", "Cyberpunk 2077", "Hades")),
+    TierRow("C", 0xFF70CDA2, listOf("Days Gone", "Far Cry 5")),
+    TierRow("D", 0xFF73A9F5, listOf("Just Cause 4"))
+)
+
+private fun loadLists(context: Context): List<TierList> = runCatching {
+    val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(LISTS_KEY, "[]") ?: "[]"
+    val array = JSONArray(raw)
+    (0 until array.length()).mapNotNull { index ->
+        val item = array.optJSONObject(index) ?: return@mapNotNull null
+        val images = item.optJSONArray("images") ?: JSONArray()
+        val rowsJson = item.optJSONArray("rows") ?: JSONArray()
+        val rows = (0 until rowsJson.length()).mapNotNull { rowIndex ->
+            val row = rowsJson.optJSONObject(rowIndex) ?: return@mapNotNull null
+            val entries = row.optJSONArray("items") ?: JSONArray()
+            TierRow(
+                row.optString("name"),
+                row.optLong("color"),
+                (0 until entries.length()).map { entries.optString(it) }
             )
         }
-    }.getOrDefault(emptyList())
-}
+        TierList(
+            item.optString("id"),
+            item.optString("title"),
+            (0 until images.length()).map { images.optString(it) },
+            rows
+        )
+    }
+}.getOrDefault(emptyList())
 
 private fun saveLists(context: Context, lists: List<TierList>) {
     val array = JSONArray()
     lists.forEach { list ->
-        val images = JSONArray()
-        list.images.forEach(images::put)
-        array.put(JSONObject().put("id", list.id).put("title", list.title).put("images", images))
+        val images = JSONArray().also { out -> list.images.forEach(out::put) }
+        val rows = JSONArray()
+        list.rows.forEach { row ->
+            rows.put(JSONObject().put("name", row.name).put("color", row.color)
+                .put("items", JSONArray().also { out -> row.items.forEach(out::put) }))
+        }
+        array.put(JSONObject().put("id", list.id).put("title", list.title)
+            .put("images", images).put("rows", rows))
     }
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .edit().putString(LISTS_KEY, array.toString()).apply()
@@ -127,36 +174,39 @@ class MainActivity : ComponentActivity() {
 private fun TierlyApp() {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
-    var darkTheme by remember { mutableStateOf(preferences.getBoolean(DARK_KEY, false)) }
-    val lists = remember { mutableStateListOf<TierList>().apply { addAll(loadLists(context)) } }
+    var themeMode by remember { mutableStateOf(preferences.getInt(THEME_KEY, 0)) }
+    val lists = remember {
+        mutableStateListOf<TierList>().apply {
+            addAll(loadLists(context))
+            if (!preferences.getBoolean(SAMPLE_KEY, false)) {
+                if (none { it.title == "Мой игровой рейтинг" }) {
+                    add(0, TierList(UUID.randomUUID().toString(), "Мой игровой рейтинг", rows = sampleRows))
+                    saveLists(context, this)
+                }
+                preferences.edit().putBoolean(SAMPLE_KEY, true).apply()
+            }
+        }
+    }
     var selectedTab by remember { mutableStateOf(0) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var newTitle by remember { mutableStateOf("") }
     var openedListId by remember { mutableStateOf<String?>(null) }
     val openedList = lists.firstOrNull { it.id == openedListId }
-    val background = if (darkTheme) DarkBackground else LightBackground
-    val surface = if (darkTheme) DarkSurface else LightSurface
-    val primaryText = if (darkTheme) DarkText else LightText
-    val secondaryText = if (darkTheme) MutedDark else MutedLight
-    val colors = if (darkTheme) darkColorScheme(
-        primary = Accent,
-        background = DarkBackground,
-        surface = DarkSurface,
-        onBackground = DarkText,
-        onSurface = DarkText
+    val palette = when (themeMode) { 1 -> darkPalette; 2 -> neonPalette; else -> classicPalette }
+    val isDark = themeMode != 0
+    val colorScheme = if (isDark) darkColorScheme(
+        primary = palette.accent, background = palette.background, surface = palette.surface,
+        onBackground = palette.text, onSurface = palette.text
     ) else lightColorScheme(
-        primary = Accent,
-        background = LightBackground,
-        surface = LightSurface,
-        onBackground = LightText,
-        onSurface = LightText
+        primary = palette.accent, background = palette.background, surface = palette.surface,
+        onBackground = palette.text, onSurface = palette.text
     )
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { selectedUris ->
-        val current = lists.indexOfFirst { it.id == openedListId }
-        if (current >= 0 && selectedUris.isNotEmpty()) {
+        val index = lists.indexOfFirst { it.id == openedListId }
+        if (index >= 0 && selectedUris.isNotEmpty()) {
             selectedUris.forEach { uri ->
                 runCatching {
                     context.contentResolver.takePersistableUriPermission(
@@ -164,65 +214,63 @@ private fun TierlyApp() {
                     )
                 }
             }
-            val updated = lists[current].copy(
-                images = (lists[current].images + selectedUris.map(Uri::toString)).distinct()
+            lists[index] = lists[index].copy(
+                images = (lists[index].images + selectedUris.map(Uri::toString)).distinct()
             )
-            lists[current] = updated
             saveLists(context, lists)
         }
     }
 
-    MaterialTheme(colorScheme = colors) {
+    MaterialTheme(colorScheme = colorScheme) {
         if (showCreateDialog) {
             AlertDialog(
                 onDismissRequest = { showCreateDialog = false },
                 title = { Text("Новый тир-лист") },
                 text = {
                     OutlinedTextField(
-                        value = newTitle,
-                        onValueChange = { newTitle = it },
-                        label = { Text("Название") },
-                        singleLine = true,
+                        value = newTitle, onValueChange = { newTitle = it },
+                        label = { Text("Название") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                 },
                 confirmButton = {
-                    TextButton(
-                        enabled = newTitle.isNotBlank(),
-                        onClick = {
-                            val created = TierList(UUID.randomUUID().toString(), newTitle.trim())
-                            lists.add(0, created)
-                            saveLists(context, lists)
-                            openedListId = created.id
-                            newTitle = ""
-                            showCreateDialog = false
-                        }
-                    ) { Text("Создать") }
+                    TextButton(enabled = newTitle.isNotBlank(), onClick = {
+                        val created = TierList(UUID.randomUUID().toString(), newTitle.trim(),
+                            rows = listOf(
+                                TierRow("S", 0xFFFF668A, emptyList()),
+                                TierRow("A", 0xFFFFA45B, emptyList()),
+                                TierRow("B", 0xFFFFD66E, emptyList()),
+                                TierRow("C", 0xFF70CDA2, emptyList()),
+                                TierRow("D", 0xFF73A9F5, emptyList())
+                            ))
+                        lists.add(0, created)
+                        saveLists(context, lists)
+                        openedListId = created.id
+                        newTitle = ""
+                        showCreateDialog = false
+                    }) { Text("Создать") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showCreateDialog = false; newTitle = "" }) {
-                        Text("Отмена")
-                    }
-                }
+                    TextButton(onClick = { showCreateDialog = false; newTitle = "" }) { Text("Отмена") }
+                },
+                containerColor = palette.surface,
+                titleContentColor = palette.text,
+                textContentColor = palette.muted
             )
         }
 
         Scaffold(
-            containerColor = background,
+            containerColor = Color.Transparent,
             bottomBar = {
                 if (openedList == null) {
-                    NavigationBar(containerColor = surface) {
+                    NavigationBar(containerColor = palette.surface) {
                         NavigationBarItem(
-                            selected = selectedTab == 0,
-                            onClick = { selectedTab = 0 },
-                            icon = { Icon(Icons.Outlined.Collections, contentDescription = null) },
-                            label = { Text("Библиотека") }
+                            selected = selectedTab == 0, onClick = { selectedTab = 0 },
+                            icon = { Icon(Icons.Outlined.Collections, null) }, label = { Text("Библиотека") }
                         )
                         NavigationBarItem(
-                            selected = selectedTab == 1,
-                            onClick = { selectedTab = 1 },
-                            icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-                            label = { Text("Настройки") }
+                            selected = selectedTab == 1, onClick = { selectedTab = 1 },
+                            icon = { Icon(Icons.Outlined.Settings, null) }, label = { Text("Настройки") }
                         )
                     }
                 }
@@ -231,67 +279,56 @@ private fun TierlyApp() {
                 if (openedList == null && selectedTab == 0) {
                     FloatingActionButton(
                         onClick = { showCreateDialog = true },
-                        containerColor = Accent,
-                        contentColor = Color.White,
-                        shape = CircleShape
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Создать тир-лист")
-                    }
+                        containerColor = palette.accent, contentColor = Color.White,
+                        shape = RoundedCornerShape(20.dp)
+                    ) { Icon(Icons.Outlined.Add, contentDescription = "Создать тир-лист") }
                 }
             }
         ) { padding ->
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(background)
-                    .padding(padding)
-                    .padding(horizontal = 22.dp)
+                modifier = Modifier.fillMaxSize()
+                    .background(Brush.verticalGradient(palette.gradient))
+                    .padding(padding).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
             ) {
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(22.dp))
                 if (openedList != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { openedListId = null }) {
-                            Icon(Icons.Outlined.ArrowBack, contentDescription = "Назад", tint = primaryText)
+                            Icon(Icons.Outlined.ArrowBack, "Назад", tint = palette.text)
                         }
-                        Text(
-                            openedList.title,
-                            color = primaryText,
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Text(openedList.title, color = palette.text, fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         IconButton(onClick = {
                             lists.removeAll { it.id == openedList.id }
                             saveLists(context, lists)
                             openedListId = null
-                        }) {
-                            Icon(Icons.Outlined.Delete, contentDescription = "Удалить тир-лист", tint = secondaryText)
+                        }) { Icon(Icons.Outlined.Delete, "Удалить", tint = palette.muted) }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (openedList.rows.isNotEmpty()) {
+                        Text("МОЙ РЕЙТИНГ", color = palette.muted, fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                        Spacer(Modifier.height(12.dp))
+                        openedList.rows.forEach { row ->
+                            TierRowCard(row, palette, themeMode == 2)
+                            Spacer(Modifier.height(9.dp))
                         }
                     }
-                    Spacer(Modifier.height(18.dp))
-                    Text("Изображения", color = primaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Text("Добавляй картинки из галереи — они сохранятся в этой подборке.", color = secondaryText)
-                    Spacer(Modifier.height(16.dp))
-                    Button(
-                        onClick = {
-                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Outlined.Image, contentDescription = null)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Изображения", color = palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = {
+                        imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Image, null)
                         Spacer(Modifier.width(8.dp))
                         Text("Добавить изображения")
                     }
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(14.dp))
                     if (openedList.images.isEmpty()) {
-                        EmptyCard(
-                            surface = surface,
-                            primaryText = primaryText,
-                            secondaryText = secondaryText,
-                            title = "Пока нет изображений",
-                            description = "Нажми «Добавить изображения», чтобы выбрать фотографии."
-                        )
+                        EmptyCard(palette, "Пока нет изображений",
+                            "Добавь картинки из галереи — они сохранятся в этой подборке.")
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -300,21 +337,17 @@ private fun TierlyApp() {
                             openedList.images.forEach { imageUri ->
                                 Box {
                                     AsyncImage(
-                                        model = imageUri,
-                                        contentDescription = "Изображение тир-листа",
-                                        modifier = Modifier.size(116.dp).clip(RoundedCornerShape(18.dp))
+                                        model = imageUri, contentDescription = "Изображение тир-листа",
+                                        modifier = Modifier.size(112.dp).clip(RoundedCornerShape(18.dp))
                                     )
-                                    IconButton(
-                                        onClick = {
-                                            val index = lists.indexOfFirst { it.id == openedList.id }
-                                            if (index >= 0) {
-                                                lists[index] = lists[index].copy(images = lists[index].images - imageUri)
-                                                saveLists(context, lists)
-                                            }
-                                        },
-                                        modifier = Modifier.align(Alignment.TopEnd)
-                                    ) {
-                                        Icon(Icons.Outlined.Delete, contentDescription = "Убрать изображение", tint = Color.White)
+                                    IconButton(onClick = {
+                                        val index = lists.indexOfFirst { it.id == openedList.id }
+                                        if (index >= 0) {
+                                            lists[index] = lists[index].copy(images = lists[index].images - imageUri)
+                                            saveLists(context, lists)
+                                        }
+                                    }, modifier = Modifier.align(Alignment.TopEnd)) {
+                                        Icon(Icons.Outlined.Delete, "Убрать изображение", tint = Color.White)
                                     }
                                 }
                             }
@@ -323,86 +356,115 @@ private fun TierlyApp() {
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("TIERLY", color = primaryText, fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.2).sp)
-                            Text(
-                                if (selectedTab == 0) "Твоя личная коллекция" else "Всё под контролем",
-                                color = secondaryText,
-                                fontSize = 14.sp
-                            )
+                            Text("TIERLY", color = palette.text, fontSize = 30.sp,
+                                fontWeight = FontWeight.Black, letterSpacing = (-1.2).sp)
+                            Text(if (selectedTab == 0) "Собери свой рейтинг" else "Настрой приложение",
+                                color = palette.muted, fontSize = 14.sp)
                         }
                         Box(
-                            modifier = Modifier.size(42.dp).clip(CircleShape).background(surface),
+                            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(16.dp))
+                                .background(Brush.linearGradient(listOf(palette.accent, Color(0xFF536DFF))))
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp)),
                             contentAlignment = Alignment.Center
-                        ) {
-                            Text("T", color = Accent, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        }
+                        ) { Text("T", color = Color.White, fontWeight = FontWeight.Black, fontSize = 22.sp) }
                     }
-                    Spacer(Modifier.height(30.dp))
+                    Spacer(Modifier.height(28.dp))
                     if (selectedTab == 0) {
-                        Text("Мои тир-листы", color = primaryText, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(8.dp))
-                        Text("Твои подборки в одном месте.", color = secondaryText, fontSize = 14.sp)
-                        Spacer(Modifier.height(22.dp))
-                        if (lists.isEmpty()) {
-                            EmptyCard(
-                                surface = surface,
-                                primaryText = primaryText,
-                                secondaryText = secondaryText,
-                                title = "Пока здесь пусто",
-                                description = "Нажми «+», создай тир-лист и добавь в него изображения."
-                            )
-                        } else {
-                            lists.forEach { list ->
-                                Card(
-                                    onClick = { openedListId = list.id },
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                                    shape = RoundedCornerShape(22.dp),
-                                    colors = CardDefaults.cardColors(containerColor = surface)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Accent.copy(alpha = 0.14f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(Icons.Outlined.Collections, contentDescription = null, tint = Accent)
-                                        }
-                                        Spacer(Modifier.width(14.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(list.title, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                            Text("${list.images.size} изображений", color = secondaryText, fontSize = 13.sp)
-                                        }
+                        Text("Мои тир-листы", color = palette.text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(7.dp))
+                        Text("Все подборки — в одном месте.", color = palette.muted, fontSize = 14.sp)
+                        Spacer(Modifier.height(18.dp))
+                        lists.forEach { list ->
+                            Card(
+                                onClick = { openedListId = list.id },
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                                    .border(1.dp, palette.border, RoundedCornerShape(22.dp)),
+                                shape = RoundedCornerShape(22.dp),
+                                colors = CardDefaults.cardColors(containerColor = palette.surface)
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(17.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
+                                            .background(palette.accent.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) { Icon(Icons.Outlined.Collections, null, tint = palette.accent) }
+                                    Spacer(Modifier.width(13.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(list.title, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                        Text(
+                                            if (list.rows.isNotEmpty()) "${list.rows.sumOf { it.items.size }} позиций · ${list.rows.size} рангов"
+                                            else "${list.images.size} изображений",
+                                            color = palette.muted, fontSize = 13.sp
+                                        )
                                     }
+                                    if (themeMode == 2) Text("✦", color = palette.accent, fontSize = 20.sp)
                                 }
                             }
                         }
                     } else {
-                        Text("Настройки", color = primaryText, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        Text("Внешний вид", color = palette.text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Выбери оформление TIERLY", color = palette.muted, fontSize = 14.sp)
                         Spacer(Modifier.height(18.dp))
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp),
-                            colors = CardDefaults.cardColors(containerColor = surface)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Тёмная тема", color = primaryText, fontWeight = FontWeight.SemiBold)
-                                    Text("Комфортное оформление для вечера", color = secondaryText, fontSize = 13.sp)
-                                }
-                                Switch(
-                                    checked = darkTheme,
-                                    onCheckedChange = {
-                                        darkTheme = it
-                                        preferences.edit().putBoolean(DARK_KEY, it).apply()
-                                    }
-                                )
-                            }
+                        ThemeChoice("Classic", "Светлая минималистичная тема", 0, themeMode, palette) {
+                            themeMode = 0
+                            preferences.edit().putInt(THEME_KEY, 0).apply()
                         }
+                        ThemeChoice("Dark", "Спокойная тёмная тема", 1, themeMode, palette) {
+                            themeMode = 1
+                            preferences.edit().putInt(THEME_KEY, 1).apply()
+                        }
+                        ThemeChoice("Neon Glass", "Стекло, неон и сияние как у иконки", 2, themeMode, palette) {
+                            themeMode = 2
+                            preferences.edit().putInt(THEME_KEY, 2).apply()
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Text("Тема применяется ко всему приложению и сохраняется автоматически.",
+                            color = palette.muted, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TierRowCard(row: TierRow, palette: Palette, neon: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.surface.copy(alpha = if (neon) 0.94f else 1f))
+            .border(1.dp, if (neon) Color(row.color).copy(alpha = 0.52f) else palette.border,
+                RoundedCornerShape(16.dp))
+            .padding(8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier.size(width = 48.dp, height = 54.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(Color(row.color)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(row.name, color = Color(0xFF17121F), fontSize = 22.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.width(9.dp))
+        if (row.items.isEmpty()) {
+            Text("Перетащи сюда элементы", color = palette.muted, fontSize = 12.sp,
+                modifier = Modifier.padding(top = 17.dp))
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 2.dp)) {
+                row.items.forEach { item ->
+                    Surface(
+                        color = if (neon) palette.elevated else palette.background,
+                        shape = RoundedCornerShape(9.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, if (neon) Color(row.color).copy(alpha = 0.28f) else palette.border
+                        )
+                    ) {
+                        Text(item, color = palette.text, fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                     }
                 }
             }
@@ -411,30 +473,54 @@ private fun TierlyApp() {
 }
 
 @Composable
-private fun EmptyCard(
-    surface: Color,
-    primaryText: Color,
-    secondaryText: Color,
-    title: String,
-    description: String
+private fun ThemeChoice(
+    title: String, subtitle: String, mode: Int, selected: Int, palette: Palette, onClick: () -> Unit
 ) {
+    val active = mode == selected
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+            .border(if (active) 1.5.dp else 1.dp,
+                if (active) palette.accent else palette.border, RoundedCornerShape(18.dp)),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.surface)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(
+                    when (mode) {
+                        0 -> Brush.linearGradient(listOf(Color(0xFFF3F5FA), Color(0xFFBFC8E8)))
+                        1 -> Brush.linearGradient(listOf(Color(0xFF101116), Color(0xFF41465D)))
+                        else -> Brush.linearGradient(listOf(Color(0xFF110A24), Color(0xFF8655E8), Color(0xFF347DFF)))
+                    }
+                )
+            )
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = palette.text, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = palette.muted, fontSize = 12.sp)
+            }
+            if (active) Text("✓", color = palette.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun EmptyCard(palette: Palette, title: String, description: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
-        color = surface
+        shape = RoundedCornerShape(24.dp),
+        color = palette.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
     ) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Box(
-                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(Accent.copy(alpha = 0.13f)),
+                Modifier.size(52.dp).clip(RoundedCornerShape(17.dp))
+                    .background(palette.accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Outlined.Collections, contentDescription = null, tint = Accent)
-            }
-            Text(title, color = primaryText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            Text(description, color = secondaryText, fontSize = 14.sp, lineHeight = 20.sp)
+            ) { Icon(Icons.Outlined.Collections, null, tint = palette.accent) }
+            Text(title, color = palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(description, color = palette.muted, fontSize = 14.sp, lineHeight = 20.sp)
         }
     }
 }
