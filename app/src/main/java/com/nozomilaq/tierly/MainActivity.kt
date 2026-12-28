@@ -432,8 +432,8 @@ private fun EditorScreen(
     onDragStart: (String) -> Unit, onDragCancel: () -> Unit, onExport: () -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
-            Spacer(Modifier.height(48.dp))
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(24.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircleAction(palette, onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = palette.text) }
                 Spacer(Modifier.weight(1f))
@@ -445,24 +445,24 @@ private fun EditorScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(48.dp))
-            Text(board.title, color = palette.text, fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+            Spacer(Modifier.height(28.dp))
+            Text(board.title, color = palette.text, fontSize = 28.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
             Text(board.rows.sumOf { it.items.size }.toString() + " items · " + board.rows.size + " tiers", color = palette.muted, fontSize = 16.sp)
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(20.dp))
             board.rows.forEachIndexed { ri, row ->
-                Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)
                     .onGloballyPositioned { c -> val p = c.positionInRoot(); rowBounds[ri] = Rect(p.x, p.y, p.x + c.size.width, p.y + c.size.height) }
-                    .clip(RoundedCornerShape(26.dp)).background(Color(row.color).copy(alpha = .12f))
-                    .border(if (dragged != null) 1.5.dp else 0.dp, if (dragged != null) Color(row.color) else Color.Transparent, RoundedCornerShape(26.dp))
-                    .padding(10.dp).animateContentSize(spring())) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.width(88.dp).heightIn(min = 104.dp).clip(RoundedCornerShape(21.dp)).background(Color(row.color)), contentAlignment = Alignment.Center) {
-                            Text(row.name, color = Color(0xFF17131D), fontSize = 28.sp, fontWeight = FontWeight.Black, maxLines = 2)
+                    .clip(RoundedCornerShape(20.dp)).background(Color(row.color).copy(alpha = .12f))
+                    .border(if (dragged != null) 1.5.dp else 0.dp, if (dragged != null) Color(row.color) else Color.Transparent, RoundedCornerShape(20.dp))
+                    .padding(6.dp).animateContentSize(spring())) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.width(48.dp).heightIn(min = 60.dp).clip(RoundedCornerShape(14.dp)).background(Color(row.color)), contentAlignment = Alignment.Center) {
+                            Text(row.name, color = Color(0xFF17131D), fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 2)
                         }
                         Column(Modifier.weight(1f)) {
-                            if (row.items.isEmpty()) Box(Modifier.fillMaxWidth().height(104.dp), contentAlignment = Alignment.CenterStart) {
+                            if (row.items.isEmpty()) Box(Modifier.fillMaxWidth().height(60.dp), contentAlignment = Alignment.CenterStart) {
                                 Text("Drop items here", color = palette.muted, fontSize = 13.sp)
-                            } else FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            } else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 row.items.forEachIndexed { ii, item ->
                                     Box(Modifier.onGloballyPositioned { c -> val p = c.positionInRoot(); itemBounds[ri to ii] = Rect(p.x, p.y, p.x + c.size.width, p.y + c.size.height) }) {
                                         if (item.startsWith("content://") || item.startsWith("file://")) DraggableImage(item, palette, showTitles, { onDragStart(item) }, { x, y -> onDrop(item, x, y) }, onDragCancel)
@@ -479,23 +479,23 @@ private fun EditorScreen(
                 Text("UNPLACED ITEMS · " + board.images.size, color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 Surface(shape = RoundedCornerShape(22.dp), color = palette.surface) {
-                    FlowRow(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    FlowRow(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         board.images.forEach { uri -> DraggableImage(uri, palette, showTitles, { onDragStart(uri) }, { x, y -> onDrop(uri, x, y) }, onDragCancel) }
                     }
                 }
             }
             Spacer(Modifier.height(24.dp))
         }
-        Surface(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 20.dp), shape = RoundedCornerShape(42.dp), color = palette.surface, border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)) {
+        Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), shape = RoundedCornerShape(32.dp), color = palette.surface, border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)) {
             Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(onClick = onAddTier, modifier = Modifier.weight(.85f).height(78.dp), shape = RoundedCornerShape(36.dp), color = palette.elevated) {
+                Surface(onClick = onAddTier, modifier = Modifier.weight(.85f).height(58.dp), shape = RoundedCornerShape(28.dp), color = palette.elevated) {
                     Box(contentAlignment = Alignment.Center) { Text("Edit tiers", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
                 }
-                Surface(onClick = onAddImages, modifier = Modifier.weight(1.35f).height(78.dp), shape = RoundedCornerShape(36.dp), color = palette.accent) {
+                Surface(onClick = onAddImages, modifier = Modifier.weight(1.35f).height(58.dp), shape = RoundedCornerShape(28.dp), color = palette.accent) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         Icon(Icons.Outlined.Add, null, tint = Color(0xFF17132B))
                         Spacer(Modifier.width(6.dp))
-                        Text("Add items", color = Color(0xFF17132B), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Add items", color = Color(0xFF17132B), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -510,9 +510,9 @@ private fun DraggableImage(uri: String, palette: Palette, showTitle: Boolean, on
     var last by remember(uri) { mutableStateOf(Offset.Zero) }
     val currentOrigin by rememberUpdatedState(origin)
     val scale by animateFloatAsState(if (dragging) 1.1f else 1f, animationSpec = spring(dampingRatio = .55f), label = "dragScale")
-    Column(Modifier.scale(scale).width(86.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        AsyncImage(uri, "Tier item", Modifier.size(86.dp).clip(RoundedCornerShape(15.dp))
-            .border(1.dp, palette.border, RoundedCornerShape(15.dp))
+    Column(Modifier.scale(scale).width(42.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        AsyncImage(uri, "Tier item", Modifier.size(42.dp, 56.dp).clip(RoundedCornerShape(9.dp))
+            .border(1.dp, palette.border, RoundedCornerShape(9.dp))
             .onGloballyPositioned { origin = it.positionInRoot() }
             .pointerInput(uri) {
                 detectDragGesturesAfterLongPress(
