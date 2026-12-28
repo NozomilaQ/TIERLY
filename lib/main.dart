@@ -182,11 +182,62 @@ class AuroraPainter extends CustomPainter{
 }
 class Glass extends StatelessWidget{
  const Glass({required this.dark,required this.child,this.padding=const EdgeInsets.all(15),this.radius=22});final bool dark;final Widget child;final EdgeInsets padding;final double radius;
- @override Widget build(BuildContext context)=>ClipRRect(borderRadius:BorderRadius.circular(radius),child:BackdropFilter(filter:ui.ImageFilter.blur(sigmaX:24,sigmaY:24),child:Container(padding:padding,decoration:BoxDecoration(color:(dark?const Color(0xFF343047):Colors.white).withOpacity(dark ? .36 : .58),borderRadius:BorderRadius.circular(radius),border:Border.all(color:(dark?Colors.white:const Color(0xFF7C6A9E)).withOpacity(.16)),gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Colors.white.withOpacity(dark ? .10 : .48),Colors.white.withOpacity(.025)]),boxShadow:[BoxShadow(color:Colors.black.withOpacity(dark ? .13 : .04),blurRadius:22,offset:const Offset(0,9))]),child:child))));
+ @override
+ Widget build(BuildContext context) => ClipRRect(
+   borderRadius: BorderRadius.circular(radius),
+   child: BackdropFilter(
+     filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+     child: Container(
+       padding: padding,
+       decoration: BoxDecoration(
+         color: (dark ? const Color(0xFF343047) : Colors.white).withOpacity(dark ? .36 : .58),
+         borderRadius: BorderRadius.circular(radius),
+         border: Border.all(color: (dark ? Colors.white : const Color(0xFF7C6A9E)).withOpacity(.16)),
+         gradient: LinearGradient(
+           begin: Alignment.topLeft, end: Alignment.bottomRight,
+           colors: [Colors.white.withOpacity(dark ? .10 : .48), Colors.white.withOpacity(.025)],
+         ),
+         boxShadow: [BoxShadow(color: Colors.black.withOpacity(dark ? .13 : .04), blurRadius: 22, offset: const Offset(0, 9))],
+       ),
+       child: child,
+     ),
+   ),
+ );
 }
 class Primary extends StatelessWidget{const Primary({required this.text,required this.dark,required this.onTap});final String text;final bool dark;final VoidCallback onTap;@override Widget build(BuildContext context)=>Material(color:Colors.transparent,child:InkWell(onTap:onTap,borderRadius:BorderRadius.circular(28),child:Ink(height:49,decoration:BoxDecoration(borderRadius:BorderRadius.circular(28),gradient:const LinearGradient(colors:[Color(0xFFB79AFF),Color(0xFF8F6BFA),Color(0xFF795CE8)]),boxShadow:[BoxShadow(color:accent.withOpacity(.3),blurRadius:17,offset:const Offset(0,6))]),child:Center(child:Text(text,style:const TextStyle(color:Color(0xFF211936),fontWeight:FontWeight.w900,fontSize:14))))));}
 class Pill extends StatelessWidget{const Pill({required this.text,required this.icon,required this.onTap,required this.dark,this.subtle=false,this.compact=false});final String text;final IconData icon;final VoidCallback onTap;final bool dark,subtle,compact;@override Widget build(BuildContext context)=>Material(color:Colors.transparent,child:InkWell(onTap:onTap,borderRadius:BorderRadius.circular(24),child:Container(height:compact?38:47,padding:const EdgeInsets.symmetric(horizontal:12),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),color:subtle?(dark?Colors.white.withOpacity(.08):Colors.white.withOpacity(.6)):accent),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(icon,size:16,color:subtle?(dark?Colors.white:const Color(0xFF302743)):const Color(0xFF211936)),const SizedBox(width:6),Text(text,style:TextStyle(color:subtle?(dark?Colors.white:const Color(0xFF302743)):const Color(0xFF211936),fontSize:12,fontWeight:FontWeight.w800))]))));}
 class CircleAction extends StatelessWidget{const CircleAction({required this.icon,required this.dark,required this.onTap,this.size=46});final IconData icon;final bool dark;final VoidCallback onTap;final double size;@override Widget build(BuildContext context)=>Glass(dark:dark,padding:EdgeInsets.zero,radius:size/2,child:SizedBox(width:size,height:size,child:IconButton(onPressed:onTap,icon:Icon(icon,color:dark?Colors.white:const Color(0xFF302743)))));}
 class GlassDialog extends StatelessWidget{const GlassDialog({required this.title,required this.dark,required this.child,required this.actions});final String title;final bool dark;final Widget child;final List<Widget> actions;@override Widget build(BuildContext context)=>Dialog(backgroundColor:Colors.transparent,insetPadding:const EdgeInsets.symmetric(horizontal:26),child:Glass(dark:dark,radius:25,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:TextStyle(color:dark?Colors.white:const Color(0xFF29233B),fontSize:19,fontWeight:FontWeight.w900)),const SizedBox(height:14),child,const SizedBox(height:17),Row(children:actions.map((a)=>Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:a))).toList())])));}
 class DialogAction extends StatelessWidget{const DialogAction({required this.text,required this.onTap,this.primary=false});final String text;final VoidCallback onTap;final bool primary;@override Widget build(BuildContext context)=>TextButton(onPressed:onTap,style:TextButton.styleFrom(backgroundColor:primary?accent:Colors.white.withOpacity(.07),foregroundColor:primary?const Color(0xFF211936):Colors.white,padding:const EdgeInsets.symmetric(vertical:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(22))),child:Text(text,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:12)));}
-class ChoiceTile extends StatelessWidget{const ChoiceTile({required this.text,required this.selected,required this.onTap});final String text;final bool selected;final VoidCallback onTap;@override Widget build(BuildContext context)=>Padding(padding:const EdgeInsets.only(top:5),child:InkWell(onTap:onTap,borderRadius:BorderRadius.circular(12),child:Container(width:double.infinity,padding:const EdgeInsets.all(11),decoration:BoxDecoration(borderRadius:BorderRadius.circular(12),color:selected?accent.withOpacity(.2):Colors.white.withOpacity(.05),border:Border.all(color:selected?accent.withOpacity(.55):Colors.white.withOpacity(.08))),child:Text((selected?'●  ':'○  ')+text,style:TextStyle(color:Theme.of(context).brightness==Brightness.dark?Colors.white:const Color(0xFF29233B),fontSize:12,fontWeight:FontWeight.w700))))));}
+class ChoiceTile extends StatelessWidget {
+ const ChoiceTile({required this.text, required this.selected, required this.onTap});
+ final String text;
+ final bool selected;
+ final VoidCallback onTap;
+ @override
+ Widget build(BuildContext context) {
+   return Padding(
+     padding: const EdgeInsets.only(top: 5),
+     child: InkWell(
+       onTap: onTap,
+       borderRadius: BorderRadius.circular(12),
+       child: Container(
+         width: double.infinity,
+         padding: const EdgeInsets.all(11),
+         decoration: BoxDecoration(
+           borderRadius: BorderRadius.circular(12),
+           color: selected ? accent.withOpacity(.2) : Colors.white.withOpacity(.05),
+           border: Border.all(color: selected ? accent.withOpacity(.55) : Colors.white.withOpacity(.08)),
+         ),
+         child: Text(
+           (selected ? '●  ' : '○  ') + text,
+           style: TextStyle(
+             color: Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF29233B),
+             fontSize: 12, fontWeight: FontWeight.w700,
+           ),
+         ),
+       ),
+     ),
+   );
+ }
+}
