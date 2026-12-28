@@ -65,6 +65,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -489,6 +490,7 @@ private fun DraggableImage(
     var dragging by remember(uri) { mutableStateOf(false) }
     var origin by remember(uri) { mutableStateOf(Offset.Zero) }
     var lastPosition by remember(uri) { mutableStateOf(Offset.Zero) }
+    val currentOrigin by rememberUpdatedState(origin)
     val scale by animateFloatAsState(if (dragging) 1.08f else 1f, label = "dragScale")
     AsyncImage(
         model = uri, contentDescription = "Перетаскиваемое изображение",
@@ -496,17 +498,17 @@ private fun DraggableImage(
             .scale(scale).clip(RoundedCornerShape(if (compact) 11.dp else 15.dp))
             .border(1.dp, palette.border, RoundedCornerShape(if (compact) 11.dp else 15.dp))
             .onGloballyPositioned { origin = it.positionInRoot() }
-            .pointerInput(uri, origin) {
+            .pointerInput(uri) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { offset ->
                         dragging = true
-                        lastPosition = origin + offset
+                        lastPosition = currentOrigin + offset
                         onStart()
                     },
                     onDragEnd = { dragging = false; onFinish(lastPosition.x, lastPosition.y) },
                     onDragCancel = { dragging = false; onCancel() },
                     onDrag = { change, _ ->
-                        lastPosition = origin + change.position
+                        lastPosition = currentOrigin + change.position
                         change.consume()
                     }
                 )
