@@ -28,6 +28,8 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK 36
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Prepare Android signing directory
+        run: mkdir -p ~/.android
       - name: Restore stable debug signing key
         uses: actions/cache@v4
         with:
@@ -38,7 +40,7 @@ jobs:
         with:
           gradle-version: '8.13'
       - name: Build
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon -PbuildNumber=$GITHUB_RUN_NUMBER assembleDebug
       - name: Upload Test APK
         uses: actions/upload-artifact@v4
         with:
