@@ -16,7 +16,7 @@ void main(){
  vec3 color=mix(base,a,x*(uDark>.5?.40:.34));
  color=mix(color,b,y*(uDark>.5?.34:.38));
  color=mix(color,c,z*(uDark>.5?.28:.30));
- float glow=pow(max(0.,1.-abs(uv.y-(.46+.12*sin(uv.x*5.+t))),5.);
+ float glow=pow(max(0.,1.-abs(uv.y-(.46+.12*sin(uv.x*5.+t)))),5.);
  color+=vec3(.16,.12,.22)*glow*(.12+.10*sin(t));
  fragColor=vec4(color,1.);
 }
