@@ -14,7 +14,7 @@ android {
         targetSdk = 36
         val buildNumber = providers.gradleProperty("buildNumber").orNull?.toIntOrNull() ?: 2
         versionCode = buildNumber
-        versionName = "0.2.$buildNumber"
+        versionName = providers.gradleProperty("tierlyVersion").orNull ?: "0.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

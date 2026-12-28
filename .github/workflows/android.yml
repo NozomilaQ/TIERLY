@@ -1,4 +1,4 @@
-name: Android CI
+name: TIERLY Android Build
 
 on:
   push:
@@ -39,12 +39,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Read app version
+        run: echo "TIERLY_VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
       - name: Build
-        run: gradle --no-daemon -PbuildNumber=$GITHUB_RUN_NUMBER assembleDebug
-      - name: Upload Test APK
+        run: gradle --no-daemon -PtierlyVersion="$TIERLY_VERSION" -PbuildNumber=$GITHUB_RUN_NUMBER assembleDebug
+      - name: Upload versioned APK
         uses: actions/upload-artifact@v4
         with:
-          name: TIERLY-Test-7
+          name: TIERLY-${{ env.TIERLY_VERSION }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
