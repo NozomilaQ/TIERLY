@@ -557,6 +557,27 @@ private fun TierlyMark(modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun SettingsPanel(title: String, palette: Palette, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(22.dp))
+        .background(palette.surface.copy(alpha = 0.88f))
+        .border(1.dp, palette.border, RoundedCornerShape(22.dp))
+        .padding(15.dp).animateContentSize()) {
+        Text(title, color = palette.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(12.dp))
+        content()
+    }
+}
+
+@Composable
+private fun SettingsLine(title: String, subtitle: String, palette: Palette) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+        Text(title, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(2.dp))
+        Text(subtitle, color = palette.muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
 private fun ThemeChoice(title: String, subtitle: String, mode: Int, selected: Int,
                         palette: Palette, onClick: () -> Unit) {
     val active = mode == selected
