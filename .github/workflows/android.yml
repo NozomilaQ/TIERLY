@@ -13,6 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -20,8 +25,18 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create --platforms=android --org com.nozomilaq --project-name=tierly --no-pub .
-      - name: Install legacy migration bridge
-        run: cp tool/MainActivity.kt android/app/src/main/kotlin/com/nozomilaq/tierly/MainActivity.kt
+      - name: Restore app branding and migration bridge
+        run: |
+          cp tool/MainActivity.kt android/app/src/main/kotlin/com/nozomilaq/tierly/MainActivity.kt
+          mkdir -p android/app/src/main/res/drawable-nodpi
+          cp app/src/main/res/drawable-nodpi/tierly_logo.webp android/app/src/main/res/drawable-nodpi/tierly_logo.webp
+          sed -i 's/android:label="tierly"/android:label="TIERLY"/; s#android:icon="@mipmap/ic_launcher"#android:icon="@drawable/tierly_logo"#; s#android:roundIcon="@mipmap/ic_launcher_round"#android:roundIcon="@drawable/tierly_logo"#' android/app/src/main/AndroidManifest.xml
+      - name: Restore stable debug signing key
+        run: mkdir -p ~/.android
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: tierly-debug-signing-v1
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze
