@@ -20,8 +20,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            // Keep the same applicationId across test builds so updates install in place.
         }
         release {
             isMinifyEnabled = false
