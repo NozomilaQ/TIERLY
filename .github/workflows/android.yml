@@ -16,8 +16,6 @@ jobs:
           fetch-depth: 0
 
       - name: Validate and apply the 0.3.0 archive
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           ARCHIVE="TIERLY-0.3.0-update.zip"
@@ -38,9 +36,9 @@ jobs:
           unzip -oq "$ARCHIVE" -d .
           rm -f -- *.zip
           printf '0.3.0\n' > VERSION
+          git show HEAD:.github/workflows/android.yml > .github/workflows/android.yml
           grep -F 'versionName = "0.3.0"' app/build.gradle.kts
           test -f app/src/main/java/app/tierly/Extras.kt
-          test -f .github/workflows/android.yml
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -49,5 +47,3 @@ jobs:
           git fetch origin main
           git rebase origin/main
           git push origin HEAD:main
-
-          gh workflow run android.yml --ref main
