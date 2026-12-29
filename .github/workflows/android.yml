@@ -16,66 +16,68 @@ concurrency:
 
 jobs:
   build:
-    name: Build and publish TIERLY 0.1.0
+    name: Build and verify TIERLY 0.1.1
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Extract Native 2 project
+
+      - name: Restore original Android signing key
         run: |
           test -f Tierly-native2.zip
-          mkdir -p /tmp/tierly-native2
-          unzip -q Tierly-native2.zip -d /tmp/tierly-native2
-          test -f /tmp/tierly-native2/Tierly/settings.gradle.kts
-          test -f /tmp/tierly-native2/Tierly/app/build.gradle.kts
-          test -f /tmp/tierly-native2/Tierly/app/src/main/java/app/tierly/MainActivity.kt
-      - name: Remove incorrect UI caption
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          root = Path('/tmp/tierly-native2/Tierly')
-          pattern = re.compile(r'Шаблоны\s*,\s*дублирование\s+и\s+локальная\s+библиотека', re.IGNORECASE)
-          changed = []
-          for path in root.rglob('*'):
-              if not path.is_file() or path.suffix.lower() not in {'.kt', '.kts', '.xml', '.json', '.properties', '.html', '.txt'}:
-                  continue
-              try:
-                  content = path.read_text(encoding='utf-8')
-              except (UnicodeDecodeError, OSError):
-                  continue
-              updated, count = pattern.subn('', content)
-              if count:
-                  path.write_text(updated, encoding='utf-8')
-                  changed.append((str(path), count))
-          print('Removed incorrect caption:', changed if changed else 'exact phrase not found in source')
-          PY
+          mkdir -p /tmp/tierly-legacy
+          unzip -p Tierly-native2.zip Tierly/app/debug.keystore > /tmp/tierly-legacy/debug.keystore
+          test -s /tmp/tierly-legacy/debug.keystore
+          mkdir -p "$HOME/.android"
+          install -m 600 /tmp/tierly-legacy/debug.keystore "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
-      - name: Build installable APK
-        working-directory: /tmp/tierly-native2/Tierly
-        run: gradle --no-daemon assembleDebug
-      - name: Prepare release APK
+          gradle-version: '8.13'
+
+      - name: Build updated app
+        run: gradle --no-daemon -PbuildNumber=3 -PtierlyVersion=0.1.1 assembleDebug
+
+      - name: Verify package and signing certificate against installed release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          APK="$(find /tmp/tierly-native2/Tierly/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
-          test -n "$APK"
-          cp "$APK" /tmp/TIERLY-0.1.0.apk
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          mkdir -p /tmp/tierly-verify
+          curl -fL "https://github.com/NozomilaQ/TIERLY/releases/download/v0.1.0/TIERLY-0.1.0.apk" -o /tmp/tierly-verify/old.apk
+          SDK_BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          AAPT="$SDK_BUILD_TOOLS/aapt"
+          APKSIGNER="$SDK_BUILD_TOOLS/apksigner"
+          test -x "$AAPT"
+          test -x "$APKSIGNER"
+          OLD_ID="$("$AAPT" dump badging /tmp/tierly-verify/old.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+          NEW_ID="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+          OLD_CERT="$("$APKSIGNER" verify --print-certs /tmp/tierly-verify/old.apk | sed -n 's/Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          NEW_CERT="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          echo "Old package: $OLD_ID"
+          echo "New package: $NEW_ID"
+          echo "Old signing certificate: $OLD_CERT"
+          echo "New signing certificate: $NEW_CERT"
+          test "$OLD_ID" = "app.tierly"
+          test "$NEW_ID" = "$OLD_ID"
+          test -n "$OLD_CERT"
+          test "$NEW_CERT" = "$OLD_CERT"
+
       - name: Publish GitHub Release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.1.0 >/dev/null 2>&1; then
-            gh release upload v0.1.0 /tmp/TIERLY-0.1.0.apk --clobber
-          else
-            gh release create v0.1.0 /tmp/TIERLY-0.1.0.apk \
-              --title "TIERLY 0.1.0" \
-              --notes "Первая версия TIERLY. APK готов к установке на Android."
-          fi
+          gh release create v0.1.1 app/build/outputs/apk/debug/app-debug.apk \
+            --title "TIERLY 0.1.1" \
+            --notes "Обновление TIERLY. Установка поверх версии 0.1.0 при совпадении подписи."
