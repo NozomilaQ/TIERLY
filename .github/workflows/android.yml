@@ -147,5 +147,9 @@ jobs:
             gh release upload v0.2.0 /tmp/TIERLY-0.2.0.apk --clobber
             gh release edit v0.2.0 --title "TIERLY 0.2.0" --notes "$NOTES"
           else
-            gh release create v0.2.0 /tmp/TIERLY-0.2.0.apk --title "TIERLY 0.2.0" --notes "$NOTES" --target HEAD
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" \
+              -f tag_name='v0.2.0' \
+              -f name='TIERLY 0.2.0' \
+              -F body="$NOTES"
+            gh release upload v0.2.0 /tmp/TIERLY-0.2.0.apk --clobber
           fi
