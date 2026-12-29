@@ -85,12 +85,16 @@ jobs:
           set -euo pipefail
           APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$APK"
-          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          test -n "$AAPT"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -n "$BUILD_TOOLS"
+          AAPT="$BUILD_TOOLS/aapt"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          test -x "$AAPT"
+          test -x "$APKSIGNER"
           "$AAPT" dump badging "$APK" | tee /tmp/tierly-badging.txt
           grep -F "package: name='app.tierly'" /tmp/tierly-badging.txt
           grep -F "versionName='0.2.0'" /tmp/tierly-badging.txt
-          apksigner verify --verbose --print-certs "$APK" | tee /tmp/tierly-signer.txt
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/tierly-signer.txt
           grep -F '17:70:2A:DE:CF:CD:BB:7D:8F:AB:07:3B:F4:4C:5F:B8:43:1F:93:0E:67:57:1C:62:29:52:B2:09:4B:C6:9D:1C' /tmp/tierly-signer.txt
           cp "$APK" /tmp/TIERLY-0.2.0.apk
           sha256sum /tmp/TIERLY-0.2.0.apk
