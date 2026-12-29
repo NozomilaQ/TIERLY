@@ -35,7 +35,7 @@ jobs:
           from pathlib import Path
           import re
           root = Path('/tmp/tierly-native2/Tierly')
-          pattern = re.compile(r'Шаблоны\\s*,\\s*дублирование\\s+и\\s+локальная\\s+библиотека', re.IGNORECASE)
+          pattern = re.compile(r'Шаблоны\s*,\s*дублирование\s+и\s+локальная\s+библиотека', re.IGNORECASE)
           changed = []
           for path in root.rglob('*'):
               if not path.is_file() or path.suffix.lower() not in {'.kt', '.kts', '.xml', '.json', '.properties', '.html', '.txt'}:
