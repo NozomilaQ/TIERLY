@@ -1,17 +1,23 @@
 package app.tierly
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
-import android.util.Base64
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -24,7 +30,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
@@ -86,6 +91,23 @@ fun Debris() {
 // ---------- colour wheel ----------
 @Composable
 fun ColorPicker(color: Long, set: (Long) -> Unit) {
+    var tab by remember { mutableStateOf(if (color in PAL) 0 else 1) }
+    var chosen by remember { mutableStateOf(color) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(10.dp)) {
+        Choice(listOf(tr("Ready colors", "Готовые"), tr("Palette", "Палитра")), tab) { tab = it }
+        if (tab == 0) PAL.chunked(6).forEach { line ->
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+                line.forEach { p ->
+                    Box(Modifier.size(34.dp).press { chosen = p; set(p) }.clip(CircleShape).background(Color(p))
+                        .border(if (chosen == p) 3.dp else 0.dp, if (chosen == p) LocalSkin.current.fg else Color.Transparent, CircleShape))
+                }
+            }
+        } else Wheel(chosen) { chosen = it; set(it) }
+    }
+}
+
+@Composable
+private fun Wheel(color: Long, set: (Long) -> Unit) {
     val start = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(color.toInt(), it) } }
     var h by remember { mutableStateOf(start[0]) }
     var s by remember { mutableStateOf(start[1]) }
@@ -127,41 +149,90 @@ fun ColorPicker(color: Long, set: (Long) -> Unit) {
 }
 
 // ---------- web search ----------
-private fun fetch(c: Context, url: String, name: String): Item? = runCatching {
-    val bytes = if (url.startsWith("data:")) Base64.decode(url.substringAfter(','), Base64.DEFAULT) else {
-        require(url.startsWith("https://"))
-        val link = URL(url).openConnection()
-        link.connectTimeout = 10000
-        link.readTimeout = 15000
-        link.getInputStream().use { input ->
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(16384)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                out.write(buffer, 0, n)
-                require(out.size() < 12_000_000)
-            }
-            out.toByteArray()
+private const val AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+
+private fun bytes(url: String): ByteArray {
+    require(url.startsWith("http"))
+    val link = URL(url.replaceFirst("http://", "https://")).openConnection()
+    link.connectTimeout = 10000
+    link.readTimeout = 15000
+    link.setRequestProperty("User-Agent", AGENT)
+    link.setRequestProperty("Accept-Language", if (ru) "ru-RU,ru;q=0.9,en;q=0.8" else "en-US,en;q=0.9")
+    return link.getInputStream().use { input ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16384)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            out.write(buffer, 0, n)
+            require(out.size() < 12_000_000)
+        }
+        out.toByteArray()
+    }
+}
+
+class Found(val thumb: String, val full: String)
+
+// Bing Images keeps each result's addresses as escaped JSON inside the page.
+private fun search(query: String): List<Found> {
+    val page = String(bytes("https://www.bing.com/images/async?q=" + Uri.encode(query) + "&first=0&count=60&mmasync=1"))
+        .replace("&quot;", "\"").replace("&amp;", "&")
+    return Regex("\"murl\":\"(.*?)\".*?\"turl\":\"(.*?)\"").findAll(page)
+        .map { Found(it.groupValues[2], it.groupValues[1]) }.distinctBy { it.thumb }.take(60).toList()
+}
+
+private fun fetch(c: Context, found: Found, name: String): Item? {
+    for (url in listOf(found.full, found.thumb)) {
+        val item = runCatching {
+            val temp = File(c.cacheDir, "${uid()}.tmp")
+            temp.writeBytes(bytes(url))
+            val made = importImage(c, Uri.fromFile(temp))
+            temp.delete()
+            made?.copy(name = name)
+        }.getOrNull()
+        if (item != null) return item
+    }
+    return null
+}
+
+@Composable
+private fun ResultCell(found: Found, added: Boolean, add: () -> Unit) {
+    val image by produceState<ImageBitmap?>(null, found.thumb) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { val b = bytes(found.thumb); android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size).asImageBitmap() }.getOrNull()
         }
     }
-    val temp = File(c.cacheDir, "${uid()}.tmp")
-    temp.writeBytes(bytes)
-    val item = importImage(c, Uri.fromFile(temp))
-    temp.delete()
-    item?.copy(name = name)
-}.getOrNull()
+    Box(Modifier.fillMaxWidth().aspectRatio(.75f).press(add).clip(RoundedCornerShape(16.dp)).background(LocalSkin.current.glass), Alignment.Center) {
+        image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        if (added) Box(Modifier.fillMaxSize().background(Color(0x99000000)), Alignment.Center) { Icon("M5 12l5 5 9-10", 3f, Accent, 36) }
+    }
+}
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebSearch(close: () -> Unit, add: (Item) -> Unit) = Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
     val latest by rememberUpdatedState(add)
     var query by remember { mutableStateOf("") }
-    var web by remember { mutableStateOf<WebView?>(null) }
+    var results by remember { mutableStateOf(emptyList<Found>()) }
+    var status by remember { mutableStateOf("") }
+    val added = remember { mutableStateListOf<String>() }
     fun go() {
-        web?.loadUrl("https://www.google.com/search?tbm=isch&q=" + Uri.encode(query))
+        val wanted = query.trim()
+        if (wanted.isEmpty()) return
+        keyboard?.hide()
+        status = tr("Searching…", "Ищу…")
+        results = emptyList()
+        scope.launch {
+            val answer = withContext(Dispatchers.IO) { runCatching { search(wanted) } }
+            results = answer.getOrDefault(emptyList())
+            status = when {
+                answer.isFailure -> tr("No connection to the search service", "Нет связи с поиском") + ": " + answer.exceptionOrNull()?.javaClass?.simpleName
+                results.isEmpty() -> tr("Nothing found", "Ничего не найдено")
+                else -> tr("Tap a picture to add it", "Нажмите на картинку, чтобы добавить")
+            }
+        }
     }
     Column(Modifier.fillMaxSize().background(LocalSkin.current.solid).padding(8.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,29 +240,24 @@ fun WebSearch(close: () -> Unit, add: (Item) -> Unit) = Dialog(close, DialogProp
             Input(query, { query = it }, tr("What to find", "Что найти"), Modifier.weight(1f))
             Pill(main = true, onClick = ::go) { Txt(tr("Find", "Найти"), 14, 800, OnAccent, Modifier.padding(horizontal = 14.dp)) }
         }
-        Txt(tr("Press and hold a picture to add it", "Зажмите картинку, чтобы добавить"), 12, color = LocalSkin.current.mut)
-        AndroidView({ context ->
-            WebView(context).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                webViewClient = WebViewClient()
-                setOnLongClickListener {
-                    val hit = hitTestResult
-                    val url = hit.extra
-                    if (url != null && (hit.type == WebView.HitTestResult.IMAGE_TYPE || hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)) {
-                        buzz(2)
-                        val name = query
+        Txt(status, 12, color = LocalSkin.current.mut)
+        LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(results, key = { it.thumb }) { found ->
+                ResultCell(found, found.thumb in added) {
+                    if (found.thumb !in added) {
+                        added.add(found.thumb)
+                        val name = query.trim()
                         scope.launch {
-                            val item = withContext(Dispatchers.IO) { fetch(c, url, name) }
-                            if (item != null) latest(item)
-                            Toast.makeText(c, if (item != null) tr("Added", "Добавлено") else tr("Could not add", "Не удалось добавить"), Toast.LENGTH_SHORT).show()
+                            val item = withContext(Dispatchers.IO) { fetch(c, found, name) }
+                            if (item != null) latest(item) else {
+                                added.remove(found.thumb)
+                                Toast.makeText(c, tr("Could not add", "Не удалось добавить"), Toast.LENGTH_SHORT).show()
+                            }
                         }
-                        true
-                    } else false
+                    }
                 }
-                web = this
             }
-        }, Modifier.fillMaxWidth().weight(1f), onRelease = { it.destroy() })
+        }
     }
 }

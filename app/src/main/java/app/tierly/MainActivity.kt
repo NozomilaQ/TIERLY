@@ -63,8 +63,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 var ru by mutableStateOf(false)
-var calm by mutableStateOf(false)           // background stands still under popups
-var clock by mutableStateOf(0f)             // shared 30 fps clock for the background
+var clock by mutableStateOf(0f)             // one clock for the background and the title
 val tierRects = mutableMapOf<Int, Rect>()
 val cardRects = mutableMapOf<String, Rect>()
 var buzz: (Int) -> Unit = {}
@@ -190,11 +189,9 @@ fun hued(c: Long, by: Float): Color {
 @Composable
 fun Haze() {
     val dim = if (LocalSkin.current.dark) 1f else .6f
-    LaunchedEffect(calm) {
-        if (calm) return@LaunchedEffect
+    LaunchedEffect(Unit) {
         var last = withFrameMillis { it }
         while (true) {
-            delay(33)
             val now = withFrameMillis { it }
             clock += (now - last) / 1000f
             last = now
@@ -243,7 +240,7 @@ fun Sheet(title: String, onClose: () -> Unit, cancel: Boolean = true, ok: String
     val a = remember { Animatable(.8f) }
     LaunchedEffect(Unit) { a.animateTo(1f, spring(.5f, 400f)) }
     Column(Modifier.graphicsLayer { scaleX = a.value; scaleY = a.value }.clip(RoundedCornerShape(36.dp)).background(s.solid.copy(alpha = .97f))
-        .border(1.dp, s.line, RoundedCornerShape(36.dp)).padding(20.dp), Arrangement.spacedBy(12.dp)) {
+        .border(1.dp, s.line, RoundedCornerShape(36.dp)).verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp)) {
         Txt(title, 22, 800)
         body()
         Pill(Modifier.fillMaxWidth(), main = true, onClick = { onOk(); onClose() }) { Txt(ok ?: tr("OK", "ОК"), 16, 800, OnAccent) }
@@ -616,13 +613,13 @@ fun TierEditor(b: Board, close: () -> Unit, done: (Board, List<Int>) -> Unit) {
 }
 
 @Composable
-fun Choice(first: String, second: String, on: Boolean, set: (Boolean) -> Unit) =
+fun Choice(options: List<String>, selected: Int, set: (Int) -> Unit) =
     Row(Modifier.fillMaxWidth().clip(CircleShape).background(LocalSkin.current.glass).padding(4.dp), Arrangement.spacedBy(4.dp)) {
-        listOf(first, second).forEachIndexed { i, label ->
-            val chosen = on == (i == 1)
+        options.forEachIndexed { i, label ->
+            val chosen = selected == i
             val color by animateColorAsState(if (chosen) Accent else Color.Transparent, label = "choice")
-            Box(Modifier.weight(1f).press { set(i == 1) }.clip(CircleShape).background(color).padding(vertical = 10.dp), Alignment.Center) {
-                Txt(label, 13, 700, if (chosen) OnAccent else LocalSkin.current.fg)
+            Box(Modifier.weight(1f).press { set(i) }.clip(CircleShape).background(color).padding(vertical = 10.dp, horizontal = 4.dp), Alignment.Center) {
+                Txt(label, 12, 700, if (chosen) OnAccent else LocalSkin.current.fg, lines = 1)
             }
         }
     }
@@ -684,7 +681,6 @@ fun App() {
     val scope = rememberCoroutineScope()
     val prefs = remember { c.getSharedPreferences("s", 0) }
     var theme by remember { mutableStateOf(prefs.getString("theme", "auto")!!) }
-    var titles by remember { mutableStateOf(prefs.getBoolean("titles", false)) }
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
     var low by remember { mutableStateOf(prefs.getBoolean("low", false)) }
     var guard by remember { mutableStateOf(prefs.getBoolean("guard", false)) }
@@ -763,10 +759,10 @@ fun App() {
             }
         }
     }
-    fun send(b: Board, night: Boolean, wide: Boolean, jpeg: Boolean, labels: Boolean) {
+    fun send(b: Board, style: Int, wide: Boolean, jpeg: Boolean, labels: Boolean) {
         scope.launch {
             val uri = withContext(Dispatchers.IO) {
-                runCatching { savePicture(c, drawBoard(c, b, night, titles, meta(b, false), wide, if (low) .7f else 1f, labels), jpeg) }.getOrNull()
+                runCatching { savePicture(c, drawBoard(c, b, style, meta(b, false), wide, if (low) .7f else 1f, labels), jpeg) }.getOrNull()
             }
             if (uri == null) info(tr("Image not saved", "Картинка не сохранена"), tr("Could not create the image.", "Не удалось создать картинку."))
             else {
@@ -779,21 +775,21 @@ fun App() {
     }
     fun share(b: Board) {
         dialog = {
-            var night by remember { mutableStateOf(dark) }
+            var style by remember { mutableStateOf(if (dark) 1 else 0) }
             var wide by remember { mutableStateOf(false) }
             var jpeg by remember { mutableStateOf(false) }
             var labels by remember { mutableStateOf(true) }
-            val preview by produceState<ImageBitmap?>(null, night, wide, labels) {
-                value = withContext(Dispatchers.IO) { runCatching { drawBoard(c, b, night, titles, meta(b, false), wide, .5f, labels).asImageBitmap() }.getOrNull() }
+            val preview by produceState<ImageBitmap?>(null, style, wide, labels) {
+                value = withContext(Dispatchers.IO) { runCatching { drawBoard(c, b, style, meta(b, false), wide, .5f, labels).asImageBitmap() }.getOrNull() }
             }
-            Sheet(tr("Export", "Экспорт"), ::close, ok = tr("Save and share", "Сохранить и отправить"), onOk = { send(b, night, wide, jpeg, labels) }) {
+            Sheet(tr("Export", "Экспорт"), ::close, ok = tr("Save and share", "Сохранить и отправить"), onOk = { send(b, style, wide, jpeg, labels) }) {
                 Box(Modifier.fillMaxWidth().height(180.dp).animateContentSize(), Alignment.Center) {
                     preview?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 }
-                Choice(tr("No text", "Без подписей"), tr("With text", "С подписями"), labels) { labels = it }
-                Choice("PNG", "JPEG", jpeg) { jpeg = it }
-                Choice(tr("Light", "Светлая"), tr("Dark", "Тёмная"), night) { night = it }
-                Choice(tr("Vertical", "Вертикально"), tr("Horizontal", "Горизонтально"), wide) { wide = it }
+                Choice(listOf(tr("No text", "Без подписей"), tr("With text", "С подписями")), if (labels) 1 else 0) { labels = it == 1 }
+                Choice(listOf("PNG", "JPEG"), if (jpeg) 1 else 0) { jpeg = it == 1 }
+                Choice(listOf(tr("Light", "Светлая"), tr("Dark", "Тёмная"), tr("Liquid glass", "Жидкое стекло")), style) { style = it }
+                Choice(listOf(tr("Vertical", "Вертикально"), tr("Horizontal", "Горизонтально")), if (wide) 1 else 0) { wide = it == 1 }
             }
         }
     }
@@ -802,7 +798,6 @@ fun App() {
         BoxWithConstraints(Modifier.fillMaxSize().background(skin.bg)) {
             val max = ((minOf(maxWidth.value, 640f) - 120) / 34).toInt().coerceIn(3, 7)
             val soft = if (dialog != null) 18.dp else 0.dp
-            SideEffect { calm = dialog != null }
             Box(Modifier.fillMaxSize().then(if (soft > 0.dp) Modifier.blur(soft) else Modifier)) {
             Haze()
             AnimatedContent(if (settings) "settings" else openId ?: "home", transitionSpec = {
@@ -819,7 +814,6 @@ fun App() {
                                 prefs.edit().putString("theme", theme).apply()
                             }
                             Line(tr("Language", "Язык"), tr("English", "Русский")) { ru = !ru; put("ru", ru) }
-                            Line(tr("Show item titles", "Подписи картинок"), toggle = titles) { titles = !titles; put("titles", titles) }
                             Line(tr("Haptics", "Вибрация"), toggle = haptics) { haptics = !haptics; put("haptics", haptics) }
                             Line(tr("Touch protection", "Защита от касаний"), toggle = guard) { guard = !guard; put("guard", guard) }
                         }
@@ -837,11 +831,11 @@ fun App() {
                                 }
                             } }
                             Line(tr("Privacy policy", "Конфиденциальность")) {
-                                info(tr("Privacy policy", "Конфиденциальность"), tr("Your boards and pictures are stored only on this device. Tierly does not send them anywhere. Web search opens Google, which receives your search words.",
-                                    "Доски и картинки хранятся только на этом устройстве. Tierly никуда их не отправляет. Поиск картинок открывает Google, и он получает ваш запрос."))
+                                info(tr("Privacy policy", "Конфиденциальность"), tr("Your boards and pictures are stored only on this device. Tierly does not send them anywhere. Web search opens Bing, which receives your search words.",
+                                    "Доски и картинки хранятся только на этом устройстве. Tierly никуда их не отправляет. Поиск картинок использует Bing, и он получает ваш запрос."))
                             }
                         }
-                    } else if (open != null) BoardScreen(open, titles, { openId = null }, ::change, { share(open) },
+                    } else if (open != null) BoardScreen(open, false, { openId = null }, ::change, { share(open) },
                         rename = { n ->
                             dialog = {
                                 var name by remember { mutableStateOf(open.tiers[n].name) }
