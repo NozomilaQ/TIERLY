@@ -9,18 +9,19 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.nozomilaq.tierly"
+        // Keep the original package ID so Android treats this as an update.
+        applicationId = "app.tierly"
         minSdk = 26
         targetSdk = 36
-        val buildNumber = providers.gradleProperty("buildNumber").orNull?.toIntOrNull() ?: 2
+        val buildNumber = providers.gradleProperty("buildNumber").orNull?.toIntOrNull() ?: 3
         versionCode = buildNumber
-        versionName = providers.gradleProperty("tierlyVersion").orNull ?: "0.0.1"
+        versionName = providers.gradleProperty("tierlyVersion").orNull ?: "0.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         debug {
-            // Keep the same applicationId across test builds so updates install in place.
+            // The workflow installs the original signing key before building.
         }
         release {
             isMinifyEnabled = false
