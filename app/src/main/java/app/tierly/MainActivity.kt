@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -61,6 +63,10 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 var ru by mutableStateOf(false)
+var calm by mutableStateOf(false)           // background stands still under popups
+var clock by mutableStateOf(0f)             // shared 30 fps clock for the background
+val tierRects = mutableMapOf<Int, Rect>()
+val cardRects = mutableMapOf<String, Rect>()
 var buzz: (Int) -> Unit = {}
 fun tr(en: String, r: String) = if (ru) r else en
 fun plural(n: Int, en: String, one: String, few: String, many: String) = "$n " +
@@ -95,14 +101,14 @@ fun Txt(s: String, size: Int = 16, weight: Int = 500, color: Color = LocalSkin.c
     BasicText(s, modifier, TextStyle(color = color, fontSize = size.sp, fontFamily = jakarta, fontWeight = FontWeight(weight)), maxLines = lines)
 
 // Soft shadow drawn only outside the shape, so translucent glass stays clean.
-fun Modifier.glow(color: Color, r: Dp, blur: Dp = 18.dp, dy: Dp = 8.dp) = drawBehind {
+fun Modifier.glow(color: Color, r: Dp, blur: Dp = 18.dp, dy: Dp = 8.dp) = drawWithCache {
     val shape = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(r.toPx()))) }
-    clipPath(shape, ClipOp.Difference) {
-        drawIntoCanvas {
-            val p = android.graphics.Paint()
-            p.color = color.toArgb()
-            p.maskFilter = android.graphics.BlurMaskFilter(blur.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
-            it.nativeCanvas.drawRoundRect(0f, dy.toPx(), size.width, size.height + dy.toPx(), r.toPx(), r.toPx(), p)
+    val p = android.graphics.Paint()
+    p.color = color.toArgb()
+    p.maskFilter = android.graphics.BlurMaskFilter(blur.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+    onDrawBehind {
+        clipPath(shape, ClipOp.Difference) {
+            drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, dy.toPx(), size.width, size.height + dy.toPx(), r.toPx(), r.toPx(), p) }
         }
     }
 }
@@ -169,7 +175,7 @@ fun Logo() = Canvas(Modifier.size(56.dp)) {
 @Composable
 fun Title() {
     val s = LocalSkin.current
-    val x by rememberInfiniteTransition(label = "shine").animateFloat(-700f, 1100f, infiniteRepeatable(tween(7000, easing = LinearEasing)), label = "x")
+    val x = -700f + (clock % 7f) / 7f * 1800f
     BasicText("Tierly", style = TextStyle(brush = Brush.linearGradient(listOf(s.fg, Accent, Color(0xFFFF7FB4), s.fg), Offset(x, 0f), Offset(x + 450f, 80f)),
         fontSize = 44.sp, fontFamily = jakarta, fontWeight = FontWeight(800), letterSpacing = (-1.5).sp))
 }
@@ -184,10 +190,16 @@ fun hued(c: Long, by: Float): Color {
 @Composable
 fun Haze() {
     val dim = if (LocalSkin.current.dark) 1f else .6f
-    val t = rememberInfiniteTransition(label = "haze")
-    val a by t.animateFloat(0f, 1f, infiniteRepeatable(tween(14000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a")
-    val b by t.animateFloat(1f, 0f, infiniteRepeatable(tween(19000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b")
-    val h by t.animateFloat(0f, 360f, infiniteRepeatable(tween(22000, easing = LinearEasing)), label = "hue")
+    LaunchedEffect(calm) {
+        if (calm) return@LaunchedEffect
+        var last = withFrameMillis { it }
+        while (true) {
+            delay(33)
+            val now = withFrameMillis { it }
+            clock += (now - last) / 1000f
+            last = now
+        }
+    }
     Canvas(Modifier.fillMaxSize()) {
         fun layer(p: Float, hue: Float, blobs: List<Triple<Long, Float, Float>>) =
             translate(size.width * (-.12f + .2f * p), size.height * (-.05f + .12f * p)) {
@@ -201,6 +213,9 @@ fun Haze() {
                     }
                 }
             }
+        val a = (1f - kotlin.math.cos(clock * 3.1416f / 14f)) / 2f
+        val b = (1f + kotlin.math.cos(clock * 3.1416f / 19f)) / 2f
+        val h = (clock * 360f / 22f) % 360f
         layer(a, h, listOf(Triple(0x66A08FFF, .2f, .2f), Triple(0x44FF5D9E, .85f, .15f), Triple(0x4435C9B0, .6f, .82f)))
         layer(b, 0f, listOf(Triple(0x4D55A8FF, .82f, .45f), Triple(0x33FFC447, .15f, .72f)))
     }
@@ -309,7 +324,7 @@ fun BoardCard(b: Board, i: Int, max: Int, toggle: () -> Unit, open: (Float) -> U
             Pill(Modifier.size(48.dp), onClick = menu) { DotsIcon() }
         }
     }
-    Box(Modifier.fillMaxWidth().onGloballyPositioned { centre = it.boundsInRoot().center.y }.rise(i + 2).glass(40).tap(toggle).padding(12.dp)) {
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { centre = it.boundsInRoot().center.y; cardRects[b.id] = it.boundsInRoot() }.rise(i + 2).glass(40).tap(toggle).padding(12.dp)) {
         AnimatedContent(b.closed, transitionSpec = {
             (fadeIn(tween(420, 90)) + scaleIn(tween(420, 90), .96f)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) { _, _ -> spring(.75f, 300f) }
         }, label = "card") { closed ->
@@ -366,13 +381,14 @@ fun Modifier.flip(id: String, memory: MutableMap<String, Offset>, scroll: Scroll
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> Unit, share: () -> Unit, rename: (Int) -> Unit, edit: () -> Unit, skipped: () -> Unit) {
+fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> Unit, share: () -> Unit, rename: (Int) -> Unit, edit: () -> Unit, skipped: () -> Unit,
+    guard: Boolean, ask: (@Composable () -> Unit) -> Unit, close: () -> Unit) {
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
     val dp = LocalDensity.current.density
     val latest by rememberUpdatedState(b)
     val scroll = rememberScrollState()
-    val rows = remember { mutableMapOf<Int, Rect>() }
+    val rows = tierRects
     val spots = remember { mutableMapOf<String, Rect>() }
     val memory = remember { mutableMapOf<String, Offset>() }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -383,7 +399,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
     var angle by remember { mutableStateOf(0f) }
     var hot by remember { mutableStateOf<Int?>(null) }
     var sel by remember { mutableStateOf<String?>(null) }
-    var gone by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf(false) }
     var moves by remember { mutableStateOf(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         scope.launch {
@@ -403,6 +419,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         val id = drag ?: return
         drag = null
         hot = null
+        if (guard) sel = null
         val item = latest.items.find { it.id == id } ?: return
         memory[id] = Offset(pos.x - 26 * dp, pos.y - 14 * dp + scroll.value)
         moves++
@@ -418,11 +435,12 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
     }
     // Same spring and pendulum as the web version.
     LaunchedEffect(drag) {
-        if (drag == null) return@LaunchedEffect
+        if (drag == null) { hot = null; return@LaunchedEffect }
         var v = Offset.Zero
         var va = 0f
         while (true) {
             withFrameNanos { }
+            if (drag == null) break       // no highlight after the finger is up
             v = (v + (finger - pos) * .2f) * .66f
             pos += v
             va = (va + ((-v.x / dp * 2.4f).coerceIn(-55f, 55f) - angle) * .09f) * .9f
@@ -470,27 +488,17 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                         FlowRow(Modifier.fillMaxWidth().padding(start = 54.dp).heightIn(min = 60.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
                             b.items.filter { it.tier == n }.forEach { item ->
                                 key(item.id, moves) {
-                                    val shrink by animateFloatAsState(if (gone == item.id) 0f else 1f, tween(300), label = "remove", finishedListener = {
-                                        if (gone == item.id) {
-                                            gone = null
-                                            sel = null
-                                            java.io.File(item.path).delete()
-                                            change(latest.copy(items = latest.items.filter { it.id != item.id }))
-                                        }
-                                    })
                                     val chosen = if (sel == item.id) Modifier.glow(Accent.copy(alpha = .55f), 13.dp, 14.dp, 6.dp).border(3.dp, Accent, RoundedCornerShape(13.dp)) else Modifier
                                     Thumb(item.path, 46, 60, Modifier
                                         .onGloballyPositioned { spots[item.id] = it.boundsInRoot() }
                                         .flip(item.id, memory, scroll)
                                         .graphicsLayer {
                                             alpha = if (drag == item.id) .25f else 1f
-                                            scaleX = shrink
-                                            scaleY = shrink
-                                            rotationZ = (1 - shrink) * 25f
                                             translationY = if (sel == item.id) -4.dp.toPx() else 0f
                                         }
                                         .then(chosen)
-                                        .pointerInput(item.id) {
+                                        .pointerInput(item.id, guard, sel == item.id) {
+                                            if (guard && sel != item.id) return@pointerInput
                                             detectDragGestures(
                                                 onDragStart = {
                                                     finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it
@@ -517,13 +525,31 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
             Spacer(Modifier.height(130.dp))
         }
         Bar(frosted) {
-            Pill(onClick = { if (sel != null) { gone = sel } else { edit() } }) {
+            Pill(onClick = {
+                val doomed = latest.items.find { it.id == sel }
+                if (doomed == null) edit() else {
+                    crumble(spots[doomed.id], cache[doomed.path], listOf(Accent), 6, 8)
+                    buzz(2)
+                    sel = null
+                    moves++
+                    change(latest.copy(items = latest.items - doomed))
+                    java.io.File(doomed.path).delete()
+                }
+            }) {
                 Txt(if (sel != null) tr("Remove", "Удалить") else tr("Edit tiers", "Тиры"), modifier = Modifier.padding(horizontal = 22.dp))
             }
-            Pill(Modifier.weight(1f), main = true, onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+            Pill(Modifier.weight(1f), main = true, onClick = {
+                ask {
+                    Sheet(tr("Add pictures", "Добавить картинки"), close, ok = tr("From gallery", "Из галереи"),
+                        onOk = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                        Pill(Modifier.fillMaxWidth(), onClick = { close(); search = true }) { Txt(tr("Search the web", "Поиск в интернете"), 16, 800) }
+                    }
+                }
+            }) {
                 Txt(tr("+ Add items", "+ Добавить"), 16, 800, OnAccent)
             }
         }
+        if (search) WebSearch({ search = false }) { change(latest.copy(items = latest.items + it)) }
         b.items.find { it.id == drag }?.let {
             Thumb(it.path, 52, 68, Modifier
                 .offset { IntOffset((pos.x - origin.x - 26 * dp).roundToInt(), (pos.y - origin.y - 14 * dp).roundToInt()) }
@@ -534,32 +560,51 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
 }
 
 @Composable
-fun TierEditor(b: Board, close: () -> Unit, done: (Board) -> Unit) {
+fun TierEditor(b: Board, close: () -> Unit, done: (Board, List<Int>) -> Unit) {
     var list by remember { mutableStateOf(b.tiers.mapIndexed { n, t -> n to t }) }
     var next by remember { mutableStateOf(-2) }
     var picking by remember { mutableStateOf<Int?>(null) }
+    var dragged by remember { mutableStateOf<Int?>(null) }
+    var shift by remember { mutableStateOf(0f) }
+    val heights = remember { mutableMapOf<Int, Int>() }
+    val gap = with(LocalDensity.current) { 8.dp.toPx() }
+    fun pull(old: Int, dy: Float) {
+        shift += dy
+        val at = list.indexOfFirst { it.first == old }
+        val to = if (shift > 0) at + 1 else at - 1
+        if (at < 0 || to !in list.indices) return
+        val step = (heights[list[to].first] ?: return) + gap
+        if (kotlin.math.abs(shift) > step / 2) {
+            list = list.toMutableList().also { java.util.Collections.swap(it, at, to) }
+            shift -= if (shift > 0) step else -step
+            buzz(0)
+        }
+    }
     fun set(old: Int, t: Tier) { list = list.map { if (it.first == old) old to t else it } }
     Sheet(tr("Edit tiers", "Тиры"), close, onOk = {
         val ids = list.map { it.first }
         done(b.copy(tiers = list.map { it.second.copy(name = it.second.name.ifBlank { "?" }) },
-            items = b.items.map { i -> i.copy(tier = if (i.tier < 0) -1 else ids.indexOf(i.tier)) }))
+            items = b.items.map { i -> i.copy(tier = if (i.tier < 0) -1 else ids.indexOf(i.tier)) }),
+            b.tiers.indices.filter { it !in ids })
     }) {
-        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             list.forEach { (old, t) ->
                 key(old) {
-                    Column(Modifier.fillMaxWidth().glass(22).animateContentSize(spring(.75f, 400f)).padding(8.dp)) {
+                    Column(Modifier.fillMaxWidth().zIndex(if (dragged == old) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragged == old) shift else 0f }
+                        .onSizeChanged { heights[old] = it.height }.glass(22).animateContentSize(spring(.75f, 400f)).padding(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(32.dp, 44.dp).pointerInput(old) {
+                                detectDragGestures(onDragStart = { dragged = old; shift = 0f; picking = null; buzz(1) },
+                                    onDragEnd = { dragged = null }, onDragCancel = { dragged = null }) { change, d -> change.consume(); pull(old, d.y) }
+                            }, Alignment.Center) { Icon("M5 8h14M5 12h14M5 16h14", 2f, LocalSkin.current.mut, 22) }
                             Box(Modifier.size(44.dp).press { picking = if (picking == old) null else old }.clip(CircleShape).background(Color(t.color)))
                             Input(t.name, { set(old, t.copy(name = it.take(4))) }, tr("Name", "Название"), Modifier.weight(1f).padding(horizontal = 4.dp), false)
                             Box(Modifier.size(44.dp).press { if (list.size > 1) list = list.filter { it.first != old } }, Alignment.Center) {
                                 Icon("M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13", 2f, LocalSkin.current.mut, 20)
                             }
                         }
-                        if (picking == old) PAL.chunked(6).forEach { line ->
-                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceEvenly) {
-                                line.forEach { p -> Box(Modifier.size(30.dp).press { set(old, t.copy(color = p)); picking = null }.clip(CircleShape).background(Color(p))) }
-                            }
-                        }
+                        if (picking == old) ColorPicker(t.color) { c -> set(old, list.first { it.first == old }.second.copy(color = c)) }
                     }
                 }
             }
@@ -642,6 +687,7 @@ fun App() {
     var titles by remember { mutableStateOf(prefs.getBoolean("titles", false)) }
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
     var low by remember { mutableStateOf(prefs.getBoolean("low", false)) }
+    var guard by remember { mutableStateOf(prefs.getBoolean("guard", false)) }
     remember { ru = prefs.getBoolean("ru", Locale.getDefault().language == "ru"); true }
     fun put(k: String, v: Boolean) = prefs.edit().putBoolean(k, v).apply()
     val vibrator = remember { c.getSystemService(Vibrator::class.java) }
@@ -707,6 +753,7 @@ fun App() {
             var delete by remember { mutableStateOf(false) }
             Sheet(b.name, ::close, onOk = {
                 if (delete) {
+                    crumble(cardRects[b.id], null, b.tiers.map { Color(it.color) }, 14, 8)
                     b.items.forEach { java.io.File(it.path).delete() }
                     commit(boards.filter { it.id != b.id })
                 } else change(b.copy(name = name.ifBlank { b.name }))
@@ -716,10 +763,10 @@ fun App() {
             }
         }
     }
-    fun send(b: Board, night: Boolean, wide: Boolean, jpeg: Boolean) {
+    fun send(b: Board, night: Boolean, wide: Boolean, jpeg: Boolean, labels: Boolean) {
         scope.launch {
             val uri = withContext(Dispatchers.IO) {
-                runCatching { savePicture(c, drawBoard(c, b, night, titles, meta(b, false), wide, if (low) .7f else 1f), jpeg) }.getOrNull()
+                runCatching { savePicture(c, drawBoard(c, b, night, titles, meta(b, false), wide, if (low) .7f else 1f, labels), jpeg) }.getOrNull()
             }
             if (uri == null) info(tr("Image not saved", "Картинка не сохранена"), tr("Could not create the image.", "Не удалось создать картинку."))
             else {
@@ -735,13 +782,15 @@ fun App() {
             var night by remember { mutableStateOf(dark) }
             var wide by remember { mutableStateOf(false) }
             var jpeg by remember { mutableStateOf(false) }
-            val preview by produceState<ImageBitmap?>(null, night, wide) {
-                value = withContext(Dispatchers.IO) { runCatching { drawBoard(c, b, night, titles, meta(b, false), wide, .5f).asImageBitmap() }.getOrNull() }
+            var labels by remember { mutableStateOf(true) }
+            val preview by produceState<ImageBitmap?>(null, night, wide, labels) {
+                value = withContext(Dispatchers.IO) { runCatching { drawBoard(c, b, night, titles, meta(b, false), wide, .5f, labels).asImageBitmap() }.getOrNull() }
             }
-            Sheet(tr("Export", "Экспорт"), ::close, ok = tr("Save and share", "Сохранить и отправить"), onOk = { send(b, night, wide, jpeg) }) {
-                Box(Modifier.fillMaxWidth().height(230.dp).animateContentSize(), Alignment.Center) {
+            Sheet(tr("Export", "Экспорт"), ::close, ok = tr("Save and share", "Сохранить и отправить"), onOk = { send(b, night, wide, jpeg, labels) }) {
+                Box(Modifier.fillMaxWidth().height(180.dp).animateContentSize(), Alignment.Center) {
                     preview?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 }
+                Choice(tr("No text", "Без подписей"), tr("With text", "С подписями"), labels) { labels = it }
                 Choice("PNG", "JPEG", jpeg) { jpeg = it }
                 Choice(tr("Light", "Светлая"), tr("Dark", "Тёмная"), night) { night = it }
                 Choice(tr("Vertical", "Вертикально"), tr("Horizontal", "Горизонтально"), wide) { wide = it }
@@ -752,7 +801,8 @@ fun App() {
     CompositionLocalProvider(LocalSkin provides skin) {
         BoxWithConstraints(Modifier.fillMaxSize().background(skin.bg)) {
             val max = ((minOf(maxWidth.value, 640f) - 120) / 34).toInt().coerceIn(3, 7)
-            val soft by animateDpAsState(if (dialog != null) 18.dp else 0.dp, tween(280), label = "blur")
+            val soft = if (dialog != null) 18.dp else 0.dp
+            SideEffect { calm = dialog != null }
             Box(Modifier.fillMaxSize().then(if (soft > 0.dp) Modifier.blur(soft) else Modifier)) {
             Haze()
             AnimatedContent(if (settings) "settings" else openId ?: "home", transitionSpec = {
@@ -771,6 +821,7 @@ fun App() {
                             Line(tr("Language", "Язык"), tr("English", "Русский")) { ru = !ru; put("ru", ru) }
                             Line(tr("Show item titles", "Подписи картинок"), toggle = titles) { titles = !titles; put("titles", titles) }
                             Line(tr("Haptics", "Вибрация"), toggle = haptics) { haptics = !haptics; put("haptics", haptics) }
+                            Line(tr("Touch protection", "Защита от касаний"), toggle = guard) { guard = !guard; put("guard", guard) }
                         }
                         Group(tr("Data", "Данные")) {
                             Line(tr("Back up boards", "Резервная копия")) { saver.launch("tierly-backup.json") }
@@ -786,21 +837,39 @@ fun App() {
                                 }
                             } }
                             Line(tr("Privacy policy", "Конфиденциальность")) {
-                                info(tr("Privacy policy", "Конфиденциальность"), tr("Your boards and pictures are stored only on this device. Tierly does not send them anywhere.",
-                                    "Доски и картинки хранятся только на этом устройстве. Tierly никуда их не отправляет."))
+                                info(tr("Privacy policy", "Конфиденциальность"), tr("Your boards and pictures are stored only on this device. Tierly does not send them anywhere. Web search opens Google, which receives your search words.",
+                                    "Доски и картинки хранятся только на этом устройстве. Tierly никуда их не отправляет. Поиск картинок открывает Google, и он получает ваш запрос."))
                             }
                         }
                     } else if (open != null) BoardScreen(open, titles, { openId = null }, ::change, { share(open) },
                         rename = { n ->
                             dialog = {
                                 var name by remember { mutableStateOf(open.tiers[n].name) }
-                                Sheet(tr("Rename tier", "Переименовать тир"), ::close, onOk = {
-                                    if (name.isNotBlank()) change(open.copy(tiers = open.tiers.mapIndexed { k, t -> if (k == n) t.copy(name = name) else t }))
-                                }) { Input(name, { name = it.take(4) }, tr("Name", "Название")) }
+                                var color by remember { mutableStateOf(open.tiers[n].color) }
+                                Sheet(tr("Tier", "Тир"), ::close, onOk = {
+                                    change(open.copy(tiers = open.tiers.mapIndexed { k, t -> if (k == n) Tier(name.ifBlank { t.name }, color) else t }))
+                                }) {
+                                    Input(name, { name = it.take(4) }, tr("Name", "Название"))
+                                    ColorPicker(color) { color = it }
+                                    if (open.tiers.size > 1) Pill(Modifier.fillMaxWidth(), onClick = {
+                                        crumble(tierRects[n], null, listOf(Color(open.tiers[n].color)), 16, 4)
+                                        change(open.copy(tiers = open.tiers.filterIndexed { k, _ -> k != n },
+                                            items = open.items.map { i -> i.copy(tier = if (i.tier == n) -1 else if (i.tier > n) i.tier - 1 else i.tier) }))
+                                        close()
+                                    }) { Txt(tr("Delete tier", "Удалить тир"), 16, 800, Color(0xFFFF6B5A)) }
+                                }
                             }
                         },
-                        edit = { dialog = { TierEditor(open, ::close) { change(it) } } },
-                        skipped = { info(tr("Some pictures were skipped", "Часть картинок пропущена"), tr("Some files could not be read.", "Некоторые файлы не удалось прочитать.")) })
+                        edit = {
+                            dialog = {
+                                TierEditor(open, ::close) { next, removed ->
+                                    removed.forEach { n -> crumble(tierRects[n], null, listOf(Color(open.tiers[n].color)), 16, 4) }
+                                    change(next)
+                                }
+                            }
+                        },
+                        skipped = { info(tr("Some pictures were skipped", "Часть картинок пропущена"), tr("Some files could not be read.", "Некоторые файлы не удалось прочитать.")) },
+                        guard = guard, ask = { dialog = it }, close = ::close)
                     else {
                         Page {
                             Row(Modifier.padding(8.dp, 36.dp, 8.dp, 0.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Logo(); Title() }
@@ -824,6 +893,7 @@ fun App() {
                 }
             }
             }
+            Debris()
             dialog?.invoke()
             if (splash) Splash { splash = false }
         }

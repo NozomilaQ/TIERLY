@@ -81,13 +81,14 @@ fun importImage(c: Context, u: Uri): Item? = runCatching {
     Item(uid(), name, -1, f.path)
 }.getOrNull()
 
-fun drawBoard(c: Context, b: Board, dark: Boolean, titles: Boolean, meta: String, wide: Boolean, quality: Float): Bitmap {
+fun drawBoard(c: Context, b: Board, dark: Boolean, titles: Boolean, meta: String, wide: Boolean, quality: Float, labels: Boolean): Bitmap {
     val rows = b.tiers.indices.map { t -> b.items.filter { it.tier == t } }
     val longest = rows.maxOfOrNull { it.size } ?: 0
     val per = if (wide) maxOf(7, longest) else 7
     val w = if (wide) maxOf(1000f, 205f + per * 113) else 1000f
     val lines = rows.map { maxOf(1, (it.size + per - 1) / per) }
-    val h = 200f + lines.sumOf { it * 139 + 28 }
+    val head = if (labels) 170f else 24f
+    val h = head + 30f + lines.sumOf { it * 139 + 28 }
     val q = minOf(quality, 8000f / w, 8000f / h)
     val out = Bitmap.createBitmap((w * q).toInt(), (h * q).toInt(), Bitmap.Config.ARGB_8888)
     val x = Canvas(out)
@@ -110,9 +111,11 @@ fun drawBoard(c: Context, b: Board, dark: Boolean, titles: Boolean, meta: String
         x.drawText(s, tx, ty, p)
         p.textScaleX = 1f
     }
-    text(b.name, 36f, 88f, 56f, if (dark) 0xFFF4F3FA.toInt() else 0xFF17151F.toInt())
-    text(meta, 36f, 134f, 28f, if (dark) 0xFFAAA8BD.toInt() else 0xFF5D5A70.toInt(), 500)
-    var y = 170f
+    if (labels) {
+        text(b.name, 36f, 88f, 56f, if (dark) 0xFFF4F3FA.toInt() else 0xFF17151F.toInt())
+        text(meta, 36f, 134f, 28f, if (dark) 0xFFAAA8BD.toInt() else 0xFF5D5A70.toInt(), 500)
+    }
+    var y = head
     rows.forEachIndexed { t, items ->
         val tier = b.tiers[t]
         val col = tier.color.toInt()
@@ -146,7 +149,7 @@ fun drawBoard(c: Context, b: Board, dark: Boolean, titles: Boolean, meta: String
             x.clipPath(Path().apply { addRoundRect(dst, 26f, 26f, Path.Direction.CW) })
             p.color = -1
             x.drawBitmap(bm, Rect(((bm.width - sw) / 2).toInt(), ((bm.height - sh) / 2).toInt(), ((bm.width + sw) / 2).toInt(), ((bm.height + sh) / 2).toInt()), dst, p)
-            if (titles && caption(item.name)) {
+            if (labels && titles && caption(item.name)) {
                 p.color = 0xAA000000.toInt()
                 x.drawRect(left, dst.bottom - 24, dst.right, dst.bottom, p)
                 text(item.name, left + 6, dst.bottom - 7, 16f, -1, 500, 84f)

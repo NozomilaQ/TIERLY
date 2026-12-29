@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="Tierly" android:icon="@drawable/ic_launcher" android:theme="@style/Tierly">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
