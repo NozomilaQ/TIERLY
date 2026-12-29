@@ -2,13 +2,13 @@ name: TIERLY Android Build
 
 on:
   push:
-    branches: [main, compose-native-import]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: tierly-android-${{ github.ref }}
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build TIERLY Native 2 source
+    name: Build and publish TIERLY APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -38,20 +38,37 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug and release APKs
+      - name: Build APKs
         working-directory: /tmp/tierly-native2/Tierly
         run: gradle --no-daemon assembleDebug assembleRelease
-      - name: Upload debug APK
+      - name: Prepare installable APK
+        run: |
+          APK="$(find /tmp/tierly-native2/Tierly/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          cp "$APK" /tmp/TIERLY-0.1.0.apk
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TIERLY-0.0.1-debug
-          path: /tmp/tierly-native2/Tierly/app/build/outputs/apk/debug/*.apk
+          name: TIERLY-0.1.0
+          path: /tmp/TIERLY-0.1.0.apk
           if-no-files-found: error
-          retention-days: 14
-      - name: Upload release APK
+          retention-days: 30
+      - name: Upload unsigned release build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TIERLY-0.0.1-release
+          name: TIERLY-0.1.0-release-unsigned
           path: /tmp/tierly-native2/Tierly/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.1.0 >/dev/null 2>&1; then
+            gh release upload v0.1.0 /tmp/TIERLY-0.1.0.apk --clobber
+          else
+            gh release create v0.1.0 /tmp/TIERLY-0.1.0.apk \
+              --title "TIERLY 0.1.0" \
+              --notes "Первая версия TIERLY. APK готов к установке на Android."
+          fi
