@@ -19,9 +19,19 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("legacyDebug") {
+            storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         debug {
-            // The workflow installs the original signing key before building.
+            // Explicitly use the original 0.1.0 signing key for in-place updates.
+            signingConfig = signingConfigs.getByName("legacyDebug")
         }
         release {
             isMinifyEnabled = false
