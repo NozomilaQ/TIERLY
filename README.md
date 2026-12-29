@@ -1,28 +1,7 @@
-# TIERLY
+# Tierly
+Native Android tier list app (Kotlin, Jetpack Compose).
 
-[English version](README.en.md)
+Download the APK from the GitHub Actions run, or open the project in Android Studio.
 
-**TIERLY** — приложение для создания тир-листов на Android. Создавайте собственные списки, размещайте элементы по категориям и делитесь результатом в виде изображения.
-
-## Возможности
-
-- Создание и редактирование тир-листов.
-- Добавление изображений и распределение их по уровням.
-- Сворачивание карточек нажатием.
-- Перетаскивание элементов между уровнями.
-- Экспорт тир-листа в PNG или JPEG.
-- Выбор светлой или тёмной темы экспорта.
-- Вертикальный и горизонтальный варианты изображения.
-- Предпросмотр перед отправкой.
-
-## Скачать
-
-Готовый APK доступен в разделе [Releases](https://github.com/NozomilaQ/TIERLY/releases). Откройте последний релиз и скачайте файл APK — собирать приложение самостоятельно не требуется.
-
-## Разработчик
-
-**NozomilaQ** — [Telegram](https://t.me/deadweight225)
-
----
-
-*TIERLY — Android-приложение для создания и публикации собственных тир-листов.*
+The key in app/debug.keystore is for test builds only. Use your own private key for a store release.
+Font: Plus Jakarta Sans, see OFL.txt.
