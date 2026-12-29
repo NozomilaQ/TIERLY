@@ -95,7 +95,9 @@ jobs:
           grep -F "package: name='app.tierly'" /tmp/tierly-badging.txt
           grep -F "versionName='0.2.0'" /tmp/tierly-badging.txt
           "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/tierly-signer.txt
-          grep -F '17:70:2A:DE:CF:CD:BB:7D:8F:AB:07:3B:F4:4C:5F:B8:43:1F:93:0E:67:57:1C:62:29:52:B2:09:4B:C6:9D:1C' /tmp/tierly-signer.txt
+          ACTUAL_CERT="$(awk -F': ' '/certificate SHA-256 digest:/ {print $2; exit}' /tmp/tierly-signer.txt | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT='17702adecfcdbb7d8fab073bf44c5fb8431f930e67571c622952b2094bc69d1c'
+          test "$ACTUAL_CERT" = "$EXPECTED_CERT"
           cp "$APK" /tmp/TIERLY-0.2.0.apk
           sha256sum /tmp/TIERLY-0.2.0.apk
 
