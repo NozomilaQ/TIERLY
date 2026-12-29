@@ -1,155 +1,51 @@
-name: TIERLY Android Build
+name: TIERLY 0.3.0 Source Import
 
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '**.apk'
-  workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency:
-  group: tierly-android-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  build:
-    name: Verify source, build and publish TIERLY 0.2.0
+  import:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout 0.1.0 baseline and update archive
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Inspect exact 0.2.0 source archive
+      - name: Validate and apply the 0.3.0 archive
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ARCHIVE='Tierly-native2 (1).zip'
+          ARCHIVE="TIERLY-0.3.0-update.zip"
           test -f "$ARCHIVE"
           unzip -t "$ARCHIVE"
-          mkdir -p /tmp/tierly-update
-          unzip -q "$ARCHIVE" -d /tmp/tierly-update
-          test -f /tmp/tierly-update/Tierly/settings.gradle.kts
-          test -f /tmp/tierly-update/Tierly/app/build.gradle.kts
-          test -f /tmp/tierly-update/Tierly/app/src/main/java/app/tierly/MainActivity.kt
-          echo '--- archive version configuration ---'
-          grep -nE 'applicationId|versionCode|versionName|minSdk|targetSdk' /tmp/tierly-update/Tierly/app/build.gradle.kts
-          grep -Eq 'applicationId[[:space:]]*=[[:space:]]*"app\.tierly"' /tmp/tierly-update/Tierly/app/build.gradle.kts
-          sed -i 's/versionName[[:space:]]*=[[:space:]]*"2\.0"/versionName = "0.2.0"/' /tmp/tierly-update/Tierly/app/build.gradle.kts
-          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"0\.2\.0"' /tmp/tierly-update/Tierly/app/build.gradle.kts
-          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*2' /tmp/tierly-update/Tierly/app/build.gradle.kts
-
-      - name: Verify update signing key matches 0.1.0
-        working-directory: /tmp/tierly-update/Tierly
-        run: |
-          set -euo pipefail
+          mkdir -p /tmp/tierly-030
+          unzip -q "$ARCHIVE" -d /tmp/tierly-030
+          test -f /tmp/tierly-030/.github/workflows/android.yml
+          test -f /tmp/tierly-030/app/src/main/java/app/tierly/Extras.kt
+          grep -F 'applicationId = "app.tierly"' /tmp/tierly-030/app/build.gradle.kts
+          grep -F 'versionCode = 3' /tmp/tierly-030/app/build.gradle.kts
+          grep -F 'versionName = "0.3.0"' /tmp/tierly-030/app/build.gradle.kts
+          grep -F "EXPECTED_CERT: 17702adecfcdbb7d8fab073bf44c5fb8431f930e67571c622952b2094bc69d1c" /tmp/tierly-030/.github/workflows/android.yml
           test -f app/debug.keystore
           keytool -list -v -keystore app/debug.keystore -storepass android > /tmp/tierly-key.txt
           grep -F '17:70:2A:DE:CF:CD:BB:7D:8F:AB:07:3B:F4:4C:5F:B8:43:1F:93:0E:67:57:1C:62:29:52:B2:09:4B:C6:9D:1C' /tmp/tierly-key.txt
 
-      - name: Apply source archive over the 0.1.0 repository
-        run: |
-          set -euo pipefail
-          rsync -a --delete \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='Tierly-native2*.zip' \
-            --exclude='Tierly-github.zip' \
-            /tmp/tierly-update/Tierly/ ./
-          printf '0.2.0\n' > VERSION
-          test -f app/src/main/java/app/tierly/MainActivity.kt
+          unzip -oq "$ARCHIVE" -d .
+          rm -f -- *.zip
+          printf '0.3.0\n' > VERSION
+          grep -F 'versionName = "0.3.0"' app/build.gradle.kts
+          test -f app/src/main/java/app/tierly/Extras.kt
           test -f .github/workflows/android.yml
-          grep -F 'versionName = "0.2.0"' app/build.gradle.kts
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11'
-
-      - name: Build debug and release APKs
-        run: gradle --no-daemon assembleDebug assembleRelease
-
-      - name: Verify installable APK
-        run: |
-          set -euo pipefail
-          APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
-          test -n "$APK"
-          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          test -n "$BUILD_TOOLS"
-          AAPT="$BUILD_TOOLS/aapt"
-          APKSIGNER="$BUILD_TOOLS/apksigner"
-          test -x "$AAPT"
-          test -x "$APKSIGNER"
-          "$AAPT" dump badging "$APK" | tee /tmp/tierly-badging.txt
-          grep -F "package: name='app.tierly'" /tmp/tierly-badging.txt
-          grep -F "versionName='0.2.0'" /tmp/tierly-badging.txt
-          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/tierly-signer.txt
-          ACTUAL_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' /tmp/tierly-signer.txt | head -n 1 | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
-          EXPECTED_CERT='17702adecfcdbb7d8fab073bf44c5fb8431f930e67571c622952b2094bc69d1c'
-          echo "Actual signer fingerprint: $ACTUAL_CERT"
-          test "$ACTUAL_CERT" = "$EXPECTED_CERT"
-          cp "$APK" /tmp/TIERLY-0.2.0.apk
-          sha256sum /tmp/TIERLY-0.2.0.apk
-
-      - name: Upload APK artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: TIERLY-0.2.0-verified
-          path: |
-            /tmp/TIERLY-0.2.0.apk
-            app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Commit updated 0.2.0 source and tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- . ':!Tierly-native2 (1).zip' ':!Tierly-native2.zip' ':!Tierly-github.zip'
-          if ! git diff --cached --quiet; then
-            git commit -m "Apply TIERLY 0.2.0 update"
-          fi
+          git add -A
+          git commit -m "Apply TIERLY 0.3.0 source update"
           git push origin HEAD:main
-          git tag -f v0.2.0 HEAD
-          git push origin refs/tags/v0.2.0 --force
 
-      - name: Publish GitHub Release 0.2.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          NOTES="$(cat <<'EOF'
-          ## Изменения
-
-          1. Пункт «Свёрнутая карточка» убран — карточка сворачивается нажатием.
-          2. При любом всплывающем окне фон размывается (Android 12 и новее).
-          3. Нижняя панель тир-листа стала матовой, с размытием содержимого под ней.
-          4. Возврат картинки на место или бросок в пустое место того же ряда больше не перемещает её.
-          5. Дата убрана только из экспорта.
-          6. «Поделиться» открывает предпросмотр с выбором PNG/JPEG, светлой/тёмной темы и вертикального/горизонтального вида. В горизонтальном формате каждый тир занимает одну строку.
-          7. В «Отправить отзыв» добавлена ссылка «Разраб проекта» на Telegram.
-          8. Добавлена стартовая анимация: жёлтый лоток, падающая фиолетовая карточка и появление надписи «Tierly».
-          EOF
-          )"
-          if gh release view v0.2.0 >/dev/null 2>&1; then
-            gh release upload v0.2.0 /tmp/TIERLY-0.2.0.apk --clobber
-            gh release edit v0.2.0 --title "TIERLY 0.2.0" --notes "$NOTES"
-          else
-            gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" \
-              -f tag_name='v0.2.0' \
-              -f name='TIERLY 0.2.0' \
-              -F body="$NOTES"
-            gh release upload v0.2.0 /tmp/TIERLY-0.2.0.apk --clobber
-          fi
+          gh workflow run android.yml --ref main
