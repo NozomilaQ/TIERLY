@@ -38,8 +38,6 @@ jobs:
           echo '--- archive version configuration ---'
           grep -nE 'applicationId|versionCode|versionName|minSdk|targetSdk' /tmp/tierly-update/Tierly/app/build.gradle.kts
           grep -Eq 'applicationId[[:space:]]*=[[:space:]]*"app\.tierly"' /tmp/tierly-update/Tierly/app/build.gradle.kts
-          # Claude's archive labels this update as 2.0; normalize the Android
-          # package version to the requested public release number 0.2.0.
           sed -i 's/versionName[[:space:]]*=[[:space:]]*"2\.0"/versionName = "0.2.0"/' /tmp/tierly-update/Tierly/app/build.gradle.kts
           grep -Eq 'versionName[[:space:]]*=[[:space:]]*"0\.2\.0"' /tmp/tierly-update/Tierly/app/build.gradle.kts
           grep -Eq 'versionCode[[:space:]]*=[[:space:]]*2' /tmp/tierly-update/Tierly/app/build.gradle.kts
@@ -95,8 +93,9 @@ jobs:
           grep -F "package: name='app.tierly'" /tmp/tierly-badging.txt
           grep -F "versionName='0.2.0'" /tmp/tierly-badging.txt
           "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/tierly-signer.txt
-          ACTUAL_CERT="$(awk -F': ' '/certificate SHA-256 digest:/ {print $2; exit}' /tmp/tierly-signer.txt | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          ACTUAL_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' /tmp/tierly-signer.txt | head -n 1 | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
           EXPECTED_CERT='17702adecfcdbb7d8fab073bf44c5fb8431f930e67571c622952b2094bc69d1c'
+          echo "Actual signer fingerprint: $ACTUAL_CERT"
           test "$ACTUAL_CERT" = "$EXPECTED_CERT"
           cp "$APK" /tmp/TIERLY-0.2.0.apk
           sha256sum /tmp/TIERLY-0.2.0.apk
