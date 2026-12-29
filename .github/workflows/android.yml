@@ -2,51 +2,56 @@ name: TIERLY Android Build
 
 on:
   push:
-    branches: [ main ]
+    branches: [main, compose-native-import]
   pull_request:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: tierly-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Build debug APK
+    name: Build TIERLY Native 2 source
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Set up JDK 17
+      - name: Extract Native 2 project
+        run: |
+          test -f Tierly-native2.zip
+          mkdir -p /tmp/tierly-native2
+          unzip -q Tierly-native2.zip -d /tmp/tierly-native2
+          test -f /tmp/tierly-native2/Tierly/settings.gradle.kts
+          test -f /tmp/tierly-native2/Tierly/app/build.gradle.kts
+          test -f /tmp/tierly-native2/Tierly/app/src/main/java/app/tierly/MainActivity.kt
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install Android SDK 36
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - name: Prepare Android signing directory
-        run: mkdir -p ~/.android
-      - name: Restore stable debug signing key
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: tierly-debug-signing-v1
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.13'
-      - name: Read app version
-        run: echo "TIERLY_VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
-      - name: Build
-        run: gradle --no-daemon -PtierlyVersion="$TIERLY_VERSION" -PbuildNumber=$GITHUB_RUN_NUMBER assembleDebug
-      - name: Upload versioned APK
+          gradle-version: '8.9'
+      - name: Build debug and release APKs
+        working-directory: /tmp/tierly-native2/Tierly
+        run: gradle --no-daemon assembleDebug assembleRelease
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: TIERLY-${{ env.TIERLY_VERSION }}
-          path: app/build/outputs/apk/debug/*.apk
+          name: TIERLY-0.0.1-debug
+          path: /tmp/tierly-native2/Tierly/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TIERLY-0.0.1-release
+          path: /tmp/tierly-native2/Tierly/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
