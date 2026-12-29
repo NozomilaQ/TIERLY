@@ -35,10 +35,14 @@ jobs:
           test -f /tmp/tierly-update/Tierly/settings.gradle.kts
           test -f /tmp/tierly-update/Tierly/app/build.gradle.kts
           test -f /tmp/tierly-update/Tierly/app/src/main/java/app/tierly/MainActivity.kt
-          echo '--- app/build.gradle.kts ---'
+          echo '--- archive version configuration ---'
           grep -nE 'applicationId|versionCode|versionName|minSdk|targetSdk' /tmp/tierly-update/Tierly/app/build.gradle.kts
           grep -Eq 'applicationId[[:space:]]*=[[:space:]]*"app\.tierly"' /tmp/tierly-update/Tierly/app/build.gradle.kts
+          # Claude's archive labels this update as 2.0; normalize the Android
+          # package version to the requested public release number 0.2.0.
+          sed -i 's/versionName[[:space:]]*=[[:space:]]*"2\.0"/versionName = "0.2.0"/' /tmp/tierly-update/Tierly/app/build.gradle.kts
           grep -Eq 'versionName[[:space:]]*=[[:space:]]*"0\.2\.0"' /tmp/tierly-update/Tierly/app/build.gradle.kts
+          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*2' /tmp/tierly-update/Tierly/app/build.gradle.kts
 
       - name: Verify update signing key matches 0.1.0
         working-directory: /tmp/tierly-update/Tierly
@@ -60,6 +64,7 @@ jobs:
           printf '0.2.0\n' > VERSION
           test -f app/src/main/java/app/tierly/MainActivity.kt
           test -f .github/workflows/android.yml
+          grep -F 'versionName = "0.2.0"' app/build.gradle.kts
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -70,7 +75,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11'
 
       - name: Build debug and release APKs
         run: gradle --no-daemon assembleDebug assembleRelease
@@ -85,6 +90,8 @@ jobs:
           "$AAPT" dump badging "$APK" | tee /tmp/tierly-badging.txt
           grep -F "package: name='app.tierly'" /tmp/tierly-badging.txt
           grep -F "versionName='0.2.0'" /tmp/tierly-badging.txt
+          apksigner verify --verbose --print-certs "$APK" | tee /tmp/tierly-signer.txt
+          grep -F '17:70:2A:DE:CF:CD:BB:7D:8F:AB:07:3B:F4:4C:5F:B8:43:1F:93:0E:67:57:1C:62:29:52:B2:09:4B:C6:9D:1C' /tmp/tierly-signer.txt
           cp "$APK" /tmp/TIERLY-0.2.0.apk
           sha256sum /tmp/TIERLY-0.2.0.apk
 
