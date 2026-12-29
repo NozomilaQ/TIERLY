@@ -16,18 +16,19 @@ concurrency:
 
 jobs:
   build:
-    name: Build imported Android project
+    name: Build TIERLY Native 2 source
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Extract imported project
+      - name: Extract Native 2 project
         run: |
-          test -f Tierly-github.zip
-          mkdir -p /tmp/tierly-source
-          unzip -q Tierly-github.zip -d /tmp/tierly-source
-          test -f /tmp/tierly-source/Tierly/app/build.gradle.kts
-          test -f /tmp/tierly-source/Tierly/app/src/main/java/app/tierly/MainActivity.kt
+          test -f Tierly-native2.zip
+          mkdir -p /tmp/tierly-native2
+          unzip -q Tierly-native2.zip -d /tmp/tierly-native2
+          test -f /tmp/tierly-native2/Tierly/settings.gradle.kts
+          test -f /tmp/tierly-native2/Tierly/app/build.gradle.kts
+          test -f /tmp/tierly-native2/Tierly/app/src/main/java/app/tierly/MainActivity.kt
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -38,12 +39,12 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build APK
-        working-directory: /tmp/tierly-source/Tierly
+        working-directory: /tmp/tierly-native2/Tierly
         run: gradle --no-daemon assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: TIERLY-imported-debug
-          path: /tmp/tierly-source/Tierly/app/build/outputs/apk/debug/app-debug.apk
+          name: TIERLY-native2-debug
+          path: /tmp/tierly-native2/Tierly/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
