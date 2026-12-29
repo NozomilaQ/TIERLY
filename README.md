@@ -1,33 +1,38 @@
 # TIERLY
 
-**A free, offline-first Android tier list maker.**
+**TIERLY — приложение для создания тир-листов на Android.**
 
-TIERLY is a native Android app for creating, editing, organizing, and exporting tier lists. No account, subscription, watermark, or artificial item limits.
+Создавайте собственные тир-листы, добавляйте изображения и распределяйте элементы по уровням. Приложение ориентировано на локальную работу: основные возможности доступны без регистрации и подключения к интернету.
 
-## Product direction
+**Язык:** русский · [English](README.en.md)
 
-- Native Android UI built with Kotlin and Jetpack Compose.
-- One UI 9 × iOS-inspired visual language, plus a complete Classic theme.
-- Russian and English localization.
-- Local-first storage; core editing works offline.
-- Customizable tiers, colors, images, drag-and-drop ordering, undo/redo, and autosave.
-- Export tier lists as PNG or JPEG without watermarks.
-- Templates, duplication, and a local library.
+## Возможности
 
-## Tech stack
+- Создание, редактирование и организация тир-листов.
+- Настраиваемые уровни, цвета и изображения.
+- Перетаскивание элементов между уровнями и изменение их порядка.
+- Отмена и повтор действий, автоматическое сохранение.
+- Экспорт готовых тир-листов в PNG или JPEG без водяных знаков.
+- Шаблоны, дублирование и локальная библиотека.
+- Два визуальных оформления: стиль One UI 9 × iOS и классическая тема.
+- Русская и английская локализация.
+
+## Технологии
 
 Kotlin · Jetpack Compose · Material 3 · Room · Coroutines/Flow · Coil · MVVM
 
-## Build
+## Сборка
 
-Open the project in Android Studio (JDK 17, Android SDK 36) and run the `app` configuration.
+Для сборки проекта используются JDK 17 и Android SDK 36. Откройте проект в Android Studio и запустите конфигурацию `app`.
 
-A GitHub Actions workflow builds the debug APK on pushes and pull requests. APKs are uploaded as workflow artifacts.
+GitHub Actions автоматически собирает APK для отладки и релизную конфигурацию. Готовые APK публикуются в артефактах соответствующей сборки.
 
-## Status
+[Скачать последнюю сборку](https://github.com/NozomilaQ/TIERLY/actions)
 
-Early development. Features will be added incrementally and verified through CI before being described as complete.
+## Статус проекта
 
-## License
+Проект находится в ранней стадии разработки. Возможности и стабильность сборок будут постепенно улучшаться.
 
-TBD.
+## Лицензия
+
+Лицензия пока не определена.
