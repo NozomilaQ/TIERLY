@@ -1,0 +1,7 @@
+<resources>
+    <style name="Tierly" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F1F0F8</item>
+        <item name="android:windowSplashScreenBackground">#F1F0F8</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

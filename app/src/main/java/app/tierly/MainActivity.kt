@@ -1,0 +1,831 @@
+package app.tierly
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.Intent
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Dialog
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+var ru by mutableStateOf(false)
+var buzz: (Int) -> Unit = {}
+fun tr(en: String, r: String) = if (ru) r else en
+fun plural(n: Int, en: String, one: String, few: String, many: String) = "$n " +
+    if (!ru) en + (if (n == 1) "" else "s")
+    else if (n % 10 == 1 && n % 100 != 11) one else if (n % 10 in 2..4 && n % 100 !in 12..14) few else many
+fun meta(b: Board, date: Boolean = true) = plural(b.items.size, "item", "картинка", "картинки", "картинок") + " · " +
+    plural(b.tiers.size, "tier", "тир", "тира", "тиров") +
+    if (date) " · " + SimpleDateFormat("d MMM", if (ru) Locale("ru") else Locale.ENGLISH).format(Date(b.date)) else ""
+
+@OptIn(ExperimentalTextApi::class)
+val jakarta = FontFamily(listOf(500, 700, 800).map {
+    Font(R.font.jakarta, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
+})
+val Accent = Color(0xFFA08FFF)
+val OnAccent = Color(0xFF130D33)
+val Ease = CubicBezierEasing(.2f, .8f, .2f, 1f)
+
+class Skin(val dark: Boolean) {
+    val bg = if (dark) Color(0xFF090812) else Color(0xFFF1F0F8)
+    val fg = if (dark) Color(0xFFF4F3FA) else Color(0xFF17151F)
+    val mut = if (dark) Color(0xFFAAA8BD) else Color(0xFF5D5A70)
+    val solid = if (dark) Color(0xFF171524) else Color.White
+    val glass = if (dark) Color(0x1C968CC8) else Color(0x8CFFFFFF)
+    val line = if (dark) Color(0x26CDC4FF) else Color(0xE6FFFFFF)
+    val hi = if (dark) Color(0x24FFFFFF) else Color.White
+    val shadow = if (dark) Color(0x73000000) else Color(0x295A5096)
+}
+val LocalSkin = staticCompositionLocalOf { Skin(true) }
+
+@Composable
+fun Txt(s: String, size: Int = 16, weight: Int = 500, color: Color = LocalSkin.current.fg, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE) =
+    BasicText(s, modifier, TextStyle(color = color, fontSize = size.sp, fontFamily = jakarta, fontWeight = FontWeight(weight)), maxLines = lines)
+
+// Soft shadow drawn only outside the shape, so translucent glass stays clean.
+fun Modifier.glow(color: Color, r: Dp, blur: Dp = 18.dp, dy: Dp = 8.dp) = drawBehind {
+    val shape = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(r.toPx()))) }
+    clipPath(shape, ClipOp.Difference) {
+        drawIntoCanvas {
+            val p = android.graphics.Paint()
+            p.color = color.toArgb()
+            p.maskFilter = android.graphics.BlurMaskFilter(blur.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+            it.nativeCanvas.drawRoundRect(0f, dy.toPx(), size.width, size.height + dy.toPx(), r.toPx(), r.toPx(), p)
+        }
+    }
+}
+
+@Composable
+fun Modifier.glass(r: Int, tint: Color? = null): Modifier {
+    val s = LocalSkin.current
+    val shape = RoundedCornerShape(r.dp)
+    val brush = if (tint != null) Brush.linearGradient(listOf(tint.copy(alpha = .24f).compositeOver(s.glass), tint.copy(alpha = .07f).compositeOver(s.glass)))
+    else Brush.linearGradient(listOf(s.hi.copy(alpha = s.hi.alpha * .6f), s.glass, s.glass))
+    return glow(s.shadow, r.dp).clip(shape).background(brush).border(1.dp, Brush.verticalGradient(listOf(s.hi, s.line)), shape)
+}
+
+@Composable
+fun Modifier.tap(onClick: () -> Unit): Modifier = clickable(remember { MutableInteractionSource() }, null) { buzz(0); onClick() }
+
+@Composable
+fun Modifier.press(onClick: () -> Unit): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val down by src.collectIsPressedAsState()
+    val k by animateFloatAsState(if (down) .94f else 1f, spring(.45f, 600f), label = "press")
+    return graphicsLayer { scaleX = k; scaleY = k }.clickable(src, null) { buzz(0); onClick() }
+}
+
+@Composable
+fun Modifier.rise(i: Int, from: Int = 18): Modifier {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { delay(40L * minOf(i, 4)); a.animateTo(1f, tween(450, easing = Ease)) }
+    return graphicsLayer { alpha = a.value.coerceIn(0f, 1f); translationY = (1 - a.value) * from.dp.toPx() }
+}
+
+@Composable
+fun Icon(d: String, w: Float = 2.4f, color: Color = LocalSkin.current.fg, box: Int = 24, extra: DrawScope.() -> Unit = {}) {
+    val path = remember(d) { PathParser().parsePathString(d).toPath() }
+    Canvas(Modifier.size(box.dp)) {
+        scale(size.width / 24f, Offset.Zero) {
+            drawPath(path, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            extra()
+        }
+    }
+}
+@Composable fun BackIcon() = Icon("M15 5l-7 7 7 7", 3f)
+@Composable fun GearIcon() {
+    val c = LocalSkin.current.fg
+    Icon("M12 2.5V4M12 20v1.5M2.5 12H4M20 12h1.5M5.3 5.3l1 1M17.7 17.7l1 1M5.3 18.7l1-1M17.7 6.3l1-1", 3f, box = 26) {
+        drawCircle(c, 7f, Offset(12f, 12f), style = Stroke(2f))
+        drawCircle(c, 2.8f, Offset(12f, 12f), style = Stroke(2f))
+    }
+}
+@Composable fun DotsIcon() {
+    val c = LocalSkin.current.fg
+    Icon("M0 0", 0f, Color.Transparent) { listOf(5f, 12f, 19f).forEach { drawCircle(c, 2.2f, Offset(it, 12f)) } }
+}
+
+@Composable
+fun Logo() = Canvas(Modifier.size(56.dp)) {
+    scale(size.width / 56f, Offset.Zero) {
+        drawRoundRect(Color(0xFF1D1A30), size = Size(56f, 56f), cornerRadius = CornerRadius(18f))
+        rotate(14f, Offset(28.5f, 20.5f)) { drawRoundRect(Accent, Offset(17f, 9f), Size(23f, 23f), CornerRadius(7f)) }
+        drawPath(PathParser().parsePathString("M13 33v4a9 9 0 0 0 9 9h12a9 9 0 0 0 9-9v-4").toPath(), Color(0xFFFFC447), style = Stroke(5f, cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+fun Title() {
+    val s = LocalSkin.current
+    val x by rememberInfiniteTransition(label = "shine").animateFloat(-700f, 1100f, infiniteRepeatable(tween(7000, easing = LinearEasing)), label = "x")
+    BasicText("Tierly", style = TextStyle(brush = Brush.linearGradient(listOf(s.fg, Accent, Color(0xFFFF7FB4), s.fg), Offset(x, 0f), Offset(x + 450f, 80f)),
+        fontSize = 44.sp, fontFamily = jakarta, fontWeight = FontWeight(800), letterSpacing = (-1.5).sp))
+}
+
+fun hued(c: Long, by: Float): Color {
+    val f = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toInt(), f)
+    f[0] = (f[0] + by) % 360f
+    return Color(android.graphics.Color.HSVToColor(f))
+}
+
+@Composable
+fun Haze() {
+    val dim = if (LocalSkin.current.dark) 1f else .6f
+    val t = rememberInfiniteTransition(label = "haze")
+    val a by t.animateFloat(0f, 1f, infiniteRepeatable(tween(14000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a")
+    val b by t.animateFloat(1f, 0f, infiniteRepeatable(tween(19000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b")
+    val h by t.animateFloat(0f, 360f, infiniteRepeatable(tween(22000, easing = LinearEasing)), label = "hue")
+    Canvas(Modifier.fillMaxSize()) {
+        fun layer(p: Float, hue: Float, blobs: List<Triple<Long, Float, Float>>) =
+            translate(size.width * (-.12f + .2f * p), size.height * (-.05f + .12f * p)) {
+                rotate(-10f + 28f * p) {
+                    scale(1f + .18f * p) {
+                        blobs.forEach { (c, x, y) ->
+                            val o = Offset(size.width * x, size.height * y)
+                            val col = hued(c, hue).copy(alpha = (c ushr 24) / 255f * dim)
+                            drawCircle(Brush.radialGradient(listOf(col, col.copy(alpha = 0f)), o, size.width * .75f), size.width * .75f, o)
+                        }
+                    }
+                }
+            }
+        layer(a, h, listOf(Triple(0x66A08FFF, .2f, .2f), Triple(0x44FF5D9E, .85f, .15f), Triple(0x4435C9B0, .6f, .82f)))
+        layer(b, 0f, listOf(Triple(0x4D55A8FF, .82f, .45f), Triple(0x33FFC447, .15f, .72f)))
+    }
+}
+
+@Composable
+fun Pill(modifier: Modifier = Modifier, main: Boolean = false, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val look = if (main) Modifier.glow(Accent.copy(alpha = .4f), 28.dp, 20.dp, 6.dp).clip(CircleShape).background(Accent) else Modifier.glass(28)
+    Box(modifier.press(onClick).heightIn(min = 48.dp).then(look), Alignment.Center) { content() }
+}
+
+@Composable
+fun BoxScope.Bar(under: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 16.dp).widthIn(max = 616.dp).fillMaxWidth()
+        .rise(0, 100).then(under).glass(36).padding(8.dp), Arrangement.spacedBy(8.dp), content = content)
+
+@Composable
+fun Page(content: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(12.dp, 24.dp),
+    Arrangement.spacedBy(8.dp), content = content)
+
+@Composable
+fun Sheet(title: String, onClose: () -> Unit, cancel: Boolean = true, ok: String? = null, onOk: () -> Unit = {}, body: @Composable ColumnScope.() -> Unit) = Dialog(onClose) {
+    val s = LocalSkin.current
+    val a = remember { Animatable(.8f) }
+    LaunchedEffect(Unit) { a.animateTo(1f, spring(.5f, 400f)) }
+    Column(Modifier.graphicsLayer { scaleX = a.value; scaleY = a.value }.clip(RoundedCornerShape(36.dp)).background(s.solid.copy(alpha = .97f))
+        .border(1.dp, s.line, RoundedCornerShape(36.dp)).padding(20.dp), Arrangement.spacedBy(12.dp)) {
+        Txt(title, 22, 800)
+        body()
+        Pill(Modifier.fillMaxWidth(), main = true, onClick = { onOk(); onClose() }) { Txt(ok ?: tr("OK", "ОК"), 16, 800, OnAccent) }
+        if (cancel) Pill(Modifier.fillMaxWidth(), onClick = onClose) { Txt(tr("Cancel", "Отмена")) }
+    }
+}
+
+@Composable
+fun Input(v: String, on: (String) -> Unit, hint: String, modifier: Modifier = Modifier.fillMaxWidth(), boxed: Boolean = true) {
+    val s = LocalSkin.current
+    val style = TextStyle(color = s.fg, fontSize = if (boxed) 16.sp else 18.sp, fontFamily = jakarta, fontWeight = FontWeight(if (boxed) 500 else 800))
+    BasicTextField(v, on, modifier, singleLine = true, textStyle = style, cursorBrush = SolidColor(Accent), decorationBox = { inner ->
+        val look = if (boxed) Modifier.clip(RoundedCornerShape(16.dp)).background(s.bg).border(1.dp, s.line, RoundedCornerShape(16.dp)).padding(14.dp) else Modifier.padding(8.dp)
+        Box(look) {
+            if (v.isEmpty()) Txt(hint, color = s.mut)
+            inner()
+        }
+    })
+}
+
+@Composable
+fun Check(label: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().tap { set(!on) }.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+    Txt(label, modifier = Modifier.weight(1f))
+    Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(if (on) Accent else LocalSkin.current.glass)
+        .border(1.dp, Accent, RoundedCornerShape(7.dp)), Alignment.Center) { if (on) Icon("M5 12l5 5 9-10", 3f, OnAccent, 18) }
+}
+
+@Composable
+fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Txt(title, 13, 700, LocalSkin.current.mut, Modifier.padding(start = 18.dp, top = 8.dp))
+    Column(Modifier.fillMaxWidth().rise(2).glass(34).padding(vertical = 4.dp), content = content)
+}
+
+@Composable
+fun Line(label: String, value: String = "", toggle: Boolean? = null, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().press(onClick).height(56.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        val mut = LocalSkin.current.mut
+        Txt(label, modifier = Modifier.weight(1f))
+        if (toggle == null) {
+            Txt(value, 13, color = mut, modifier = Modifier.padding(end = 8.dp))
+            Icon("M9 5l7 7-7 7", 3f, mut, 18)
+        } else {
+            val track by animateColorAsState(if (toggle) Accent else Color(0xFF4A4858), label = "track")
+            val x by animateDpAsState(if (toggle) 20.dp else 0.dp, spring(.5f, 500f), label = "knob")
+            Box(Modifier.size(50.dp, 30.dp).clip(CircleShape).background(track).padding(3.dp)) {
+                Box(Modifier.offset(x = x).size(24.dp).clip(CircleShape).background(Color.White))
+            }
+        }
+    }
+
+val cache = mutableMapOf<String, ImageBitmap>()
+
+@Composable
+fun Thumb(path: String, w: Int, h: Int, modifier: Modifier = Modifier, r: Int = 13, name: String = "") {
+    val img by produceState(cache[path], path) {
+        if (value == null) value = withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }?.also { cache[path] = it }
+    }
+    Box(modifier.size(w.dp, h.dp).clip(RoundedCornerShape(r.dp)).background(Color(0xFF655B9B))) {
+        img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        if (name.isNotEmpty()) Txt(name, 9, color = Color.White, lines = 1, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xAA000000)))
+    }
+}
+
+@Composable
+fun Tag(t: Tier, modifier: Modifier) = Box(modifier.glow(Color(t.color).copy(alpha = .45f), 18.dp, 10.dp, 3.dp)
+    .clip(RoundedCornerShape(18.dp)).background(Color(t.color)), Alignment.Center) { Txt(t.name, 16, 800, Color(ink(t.color)), lines = 1) }
+
+@Composable
+fun BoardCard(b: Board, i: Int, max: Int, toggle: () -> Unit, open: (Float) -> Unit, menu: () -> Unit) {
+    var centre by remember { mutableStateOf(0f) }
+    val info: @Composable (@Composable () -> Unit) -> Unit = { lead ->
+        Row(Modifier.padding(8.dp, 6.dp, 4.dp, 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            lead()
+            Column(Modifier.weight(1f).press { open(centre) }) {
+                Txt(b.name, 19, 800)
+                Txt(meta(b), 12, color = LocalSkin.current.mut)
+            }
+            Pill(Modifier.size(48.dp), onClick = menu) { DotsIcon() }
+        }
+    }
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { centre = it.boundsInRoot().center.y }.rise(i + 2).glass(40).tap(toggle).padding(12.dp)) {
+        AnimatedContent(b.closed, transitionSpec = {
+            (fadeIn(tween(420, 90)) + scaleIn(tween(420, 90), .96f)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) { _, _ -> spring(.75f, 300f) }
+        }, label = "card") { closed ->
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (!closed) {
+                    b.tiers.forEachIndexed { n, t ->
+                        val mine = b.items.filter { it.tier == n }
+                        Row(Modifier.fillMaxWidth().glass(24, Color(t.color)).padding(5.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+                            Tag(t, Modifier.size(40.dp))
+                            mine.take(max).forEach { Thumb(it.path, 30, 38) }
+                            if (mine.size > max) Txt("+${mine.size - max}", 13, color = LocalSkin.current.mut)
+                        }
+                    }
+                    info {}
+                } else {
+                    info {
+                        Box(Modifier.size(62.dp, 60.dp)) {
+                            repeat(3) { n ->
+                                val m = Modifier.offset((n * 13).dp, if (n == 1) 4.dp else 8.dp).graphicsLayer { rotationZ = n * 10f - 10f }
+                                val item = b.items.getOrNull(n)
+                                if (item != null) Thumb(item.path, 36, 48, m, 10)
+                                else Box(m.size(36.dp, 48.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF655B9B)))
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(8.dp).height(6.dp), Arrangement.spacedBy(3.dp)) {
+                        b.tiers.forEachIndexed { n, t ->
+                            val count = b.items.count { it.tier == n }
+                            Box(Modifier.weight(if (count == 0) .3f else count.toFloat()).fillMaxHeight().clip(CircleShape).background(Color(t.color)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Animates an item from its previous place (also across rows) and pops in new ones.
+@Composable
+fun Modifier.flip(id: String, memory: MutableMap<String, Offset>, scroll: ScrollState): Modifier {
+    val off = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val born = remember { Animatable(if (id in memory) 1f else .3f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { born.animateTo(1f, spring(.5f, 300f)) }
+    return onGloballyPositioned {
+        val p = it.positionInRoot() + Offset(0f, scroll.value.toFloat())
+        val old = memory.put(id, p)
+        if (old != null && (old - p).getDistance() > 2f) scope.launch {
+            off.snapTo(old - p)
+            off.animateTo(Offset.Zero, spring(.65f, 300f))
+        }
+    }.offset { off.value.round() }.graphicsLayer { scaleX = born.value; scaleY = born.value }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> Unit, share: () -> Unit, rename: (Int) -> Unit, edit: () -> Unit, skipped: () -> Unit) {
+    val c = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dp = LocalDensity.current.density
+    val latest by rememberUpdatedState(b)
+    val scroll = rememberScrollState()
+    val rows = remember { mutableMapOf<Int, Rect>() }
+    val spots = remember { mutableMapOf<String, Rect>() }
+    val memory = remember { mutableMapOf<String, Offset>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var height by remember { mutableStateOf(0) }
+    var drag by remember { mutableStateOf<String?>(null) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    var pos by remember { mutableStateOf(Offset.Zero) }
+    var angle by remember { mutableStateOf(0f) }
+    var hot by remember { mutableStateOf<Int?>(null) }
+    var sel by remember { mutableStateOf<String?>(null) }
+    var gone by remember { mutableStateOf<String?>(null) }
+    var moves by remember { mutableStateOf(0) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        scope.launch {
+            val added = withContext(Dispatchers.IO) { uris.mapNotNull { importImage(c, it) } }
+            change(latest.copy(items = latest.items + added))
+            if (added.size < uris.size) skipped()
+        }
+    }
+    fun move(id: String, tier: Int) {
+        val item = latest.items.find { it.id == id } ?: return
+        sel = null
+        moves++
+        buzz(2)
+        change(latest.copy(items = latest.items - item + item.copy(tier = tier)))
+    }
+    fun release() {
+        val id = drag ?: return
+        drag = null
+        hot = null
+        val item = latest.items.find { it.id == id } ?: return
+        memory[id] = Offset(pos.x - 26 * dp, pos.y - 14 * dp + scroll.value)
+        moves++
+        val row = rows.entries.find { it.value.contains(finger) }?.key ?: return
+        if (spots[id]?.inflate(4 * dp)?.contains(finger) == true) return
+        val from = latest.items.indexOf(item)
+        val rest = latest.items - item
+        val before = rest.indexOfFirst { spots[it.id]?.contains(finger) == true }
+        if (before < 0 && row == item.tier) return
+        val at = if (before < 0) rest.size else if (row == item.tier && before >= from) before + 1 else before
+        buzz(2)
+        change(latest.copy(items = rest.take(at) + item.copy(tier = row) + rest.drop(at)))
+    }
+    // Same spring and pendulum as the web version.
+    LaunchedEffect(drag) {
+        if (drag == null) return@LaunchedEffect
+        var v = Offset.Zero
+        var va = 0f
+        while (true) {
+            withFrameNanos { }
+            v = (v + (finger - pos) * .2f) * .66f
+            pos += v
+            va = (va + ((-v.x / dp * 2.4f).coerceIn(-55f, 55f) - angle) * .09f) * .9f
+            angle += va
+            if (finger.y - origin.y < 90 * dp) scroll.scrollBy(-10 * dp) else if (finger.y - origin.y > height - 120 * dp) scroll.scrollBy(10 * dp)
+            val over = rows.entries.find { it.value.contains(finger) }?.key
+            if (over != hot) { hot = over; if (over != null) buzz(0) }
+        }
+    }
+    val content = rememberGraphicsLayer()
+    val frost = rememberGraphicsLayer()
+    var barAt by remember { mutableStateOf(Offset.Zero) }
+    val fill = LocalSkin.current.solid.copy(alpha = .55f)
+    val frosted = Modifier.onGloballyPositioned { barAt = it.positionInRoot() }.drawBehind {
+        val shape = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(36.dp.toPx()))) }
+        frost.record { translate(origin.x - barAt.x, origin.y - barAt.y) { drawLayer(content) } }
+        frost.renderEffect = BlurEffect(22.dp.toPx(), 22.dp.toPx(), TileMode.Clamp)
+        clipPath(shape) {
+            drawLayer(frost)
+            drawRect(fill)
+        }
+    }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot(); height = it.size.height }) {
+        Column(Modifier.fillMaxSize().drawWithContent {
+            content.record { this@drawWithContent.drawContent() }
+            drawLayer(content)
+        }.verticalScroll(scroll).statusBarsPadding().padding(12.dp, 24.dp), Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Pill(Modifier.size(48.dp), onClick = back) { BackIcon() }
+                Pill(onClick = share) { Txt(tr("Share", "Поделиться"), 15, 700, modifier = Modifier.padding(horizontal = 20.dp)) }
+            }
+            Txt(b.name, 38, 800, modifier = Modifier.padding(6.dp, 12.dp, 6.dp, 0.dp))
+            Txt(meta(b), 12, color = LocalSkin.current.mut, modifier = Modifier.padding(horizontal = 6.dp))
+            val loose = b.items.any { it.tier < 0 } || sel != null
+            (b.tiers.indices.toList() + if (loose) listOf(-1) else emptyList()).forEach { n ->
+                val t = b.tiers.getOrNull(n) ?: Tier("?", 0xFF888888)
+                val color = Color(t.color)
+                key(n) {
+                    DisposableEffect(Unit) { onDispose { rows.remove(n) } }
+                    val k by animateFloatAsState(if (hot == n) 1.025f else 1f, spring(.4f, 500f), label = "row")
+                    val shine = if (hot == n) Modifier.glow(color.copy(alpha = .5f), 24.dp, 24.dp, 0.dp) else Modifier
+                    val edge = if (hot == n) Modifier.border(2.dp, color, RoundedCornerShape(24.dp)) else Modifier
+                    Box(Modifier.fillMaxWidth().rise(n + 1).graphicsLayer { scaleX = k; scaleY = k }.onGloballyPositioned { rows[n] = it.boundsInRoot() }
+                        .then(shine).glass(24, color).then(edge).tap { sel?.let { move(it, n) } }.animateContentSize(spring(.75f, 300f)).padding(5.dp)) {
+                        FlowRow(Modifier.fillMaxWidth().padding(start = 54.dp).heightIn(min = 60.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+                            b.items.filter { it.tier == n }.forEach { item ->
+                                key(item.id, moves) {
+                                    val shrink by animateFloatAsState(if (gone == item.id) 0f else 1f, tween(300), label = "remove", finishedListener = {
+                                        if (gone == item.id) {
+                                            gone = null
+                                            sel = null
+                                            java.io.File(item.path).delete()
+                                            change(latest.copy(items = latest.items.filter { it.id != item.id }))
+                                        }
+                                    })
+                                    val chosen = if (sel == item.id) Modifier.glow(Accent.copy(alpha = .55f), 13.dp, 14.dp, 6.dp).border(3.dp, Accent, RoundedCornerShape(13.dp)) else Modifier
+                                    Thumb(item.path, 46, 60, Modifier
+                                        .onGloballyPositioned { spots[item.id] = it.boundsInRoot() }
+                                        .flip(item.id, memory, scroll)
+                                        .graphicsLayer {
+                                            alpha = if (drag == item.id) .25f else 1f
+                                            scaleX = shrink
+                                            scaleY = shrink
+                                            rotationZ = (1 - shrink) * 25f
+                                            translationY = if (sel == item.id) -4.dp.toPx() else 0f
+                                        }
+                                        .then(chosen)
+                                        .pointerInput(item.id) {
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it
+                                                    pos = finger
+                                                    angle = 0f
+                                                    drag = item.id
+                                                    buzz(1)
+                                                },
+                                                onDragEnd = { release() },
+                                                onDragCancel = { drag = null; hot = null }
+                                            ) { change, amount -> change.consume(); finger += amount }
+                                        }
+                                        .tap { sel = if (sel == item.id) null else item.id },
+                                        name = if (titles && caption(item.name)) item.name else "")
+                                }
+                            }
+                        }
+                        Box(Modifier.matchParentSize()) {
+                            Tag(t, Modifier.width(48.dp).fillMaxHeight().then(if (n >= 0) Modifier.tap { sel?.let { move(it, n) } ?: rename(n) } else Modifier))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(130.dp))
+        }
+        Bar(frosted) {
+            Pill(onClick = { if (sel != null) { gone = sel } else { edit() } }) {
+                Txt(if (sel != null) tr("Remove", "Удалить") else tr("Edit tiers", "Тиры"), modifier = Modifier.padding(horizontal = 22.dp))
+            }
+            Pill(Modifier.weight(1f), main = true, onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                Txt(tr("+ Add items", "+ Добавить"), 16, 800, OnAccent)
+            }
+        }
+        b.items.find { it.id == drag }?.let {
+            Thumb(it.path, 52, 68, Modifier
+                .offset { IntOffset((pos.x - origin.x - 26 * dp).roundToInt(), (pos.y - origin.y - 14 * dp).roundToInt()) }
+                .graphicsLayer { rotationZ = angle; scaleX = 1.18f; scaleY = 1.18f; transformOrigin = TransformOrigin(.5f, 0f) }
+                .glow(Color(0x99000000), 12.dp), 12)
+        }
+    }
+}
+
+@Composable
+fun TierEditor(b: Board, close: () -> Unit, done: (Board) -> Unit) {
+    var list by remember { mutableStateOf(b.tiers.mapIndexed { n, t -> n to t }) }
+    var next by remember { mutableStateOf(-2) }
+    var picking by remember { mutableStateOf<Int?>(null) }
+    fun set(old: Int, t: Tier) { list = list.map { if (it.first == old) old to t else it } }
+    Sheet(tr("Edit tiers", "Тиры"), close, onOk = {
+        val ids = list.map { it.first }
+        done(b.copy(tiers = list.map { it.second.copy(name = it.second.name.ifBlank { "?" }) },
+            items = b.items.map { i -> i.copy(tier = if (i.tier < 0) -1 else ids.indexOf(i.tier)) }))
+    }) {
+        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            list.forEach { (old, t) ->
+                key(old) {
+                    Column(Modifier.fillMaxWidth().glass(22).animateContentSize(spring(.75f, 400f)).padding(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(44.dp).press { picking = if (picking == old) null else old }.clip(CircleShape).background(Color(t.color)))
+                            Input(t.name, { set(old, t.copy(name = it.take(4))) }, tr("Name", "Название"), Modifier.weight(1f).padding(horizontal = 4.dp), false)
+                            Box(Modifier.size(44.dp).press { if (list.size > 1) list = list.filter { it.first != old } }, Alignment.Center) {
+                                Icon("M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13", 2f, LocalSkin.current.mut, 20)
+                            }
+                        }
+                        if (picking == old) PAL.chunked(6).forEach { line ->
+                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceEvenly) {
+                                line.forEach { p -> Box(Modifier.size(30.dp).press { set(old, t.copy(color = p)); picking = null }.clip(CircleShape).background(Color(p))) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (list.size < 10) Pill(Modifier.fillMaxWidth(), onClick = { list = list + (next to Tier("", BASE[list.size % 5])); next-- }) {
+            Txt(tr("+ Add tier", "+ Добавить тир"), color = Accent)
+        }
+    }
+}
+
+@Composable
+fun Choice(first: String, second: String, on: Boolean, set: (Boolean) -> Unit) =
+    Row(Modifier.fillMaxWidth().clip(CircleShape).background(LocalSkin.current.glass).padding(4.dp), Arrangement.spacedBy(4.dp)) {
+        listOf(first, second).forEachIndexed { i, label ->
+            val chosen = on == (i == 1)
+            val color by animateColorAsState(if (chosen) Accent else Color.Transparent, label = "choice")
+            Box(Modifier.weight(1f).press { set(i == 1) }.clip(CircleShape).background(color).padding(vertical = 10.dp), Alignment.Center) {
+                Txt(label, 13, 700, if (chosen) OnAccent else LocalSkin.current.fg)
+            }
+        }
+    }
+
+// The card from the icon drops into the tray, then the app opens.
+@Composable
+fun Splash(done: () -> Unit) {
+    val s = LocalSkin.current
+    val tray = remember { Animatable(0f) }
+    val fall = remember { Animatable(0f) }
+    val word = remember { Animatable(0f) }
+    val out = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        tray.animateTo(1f, tween(420, easing = Ease))
+        launch { delay(260); buzz(1); word.animateTo(1f, tween(420, easing = Ease)) }
+        fall.animateTo(1f, spring(.45f, 190f))
+        delay(150)
+        out.animateTo(1f, tween(420, easing = Ease))
+        done()
+    }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - out.value; scaleX = 1f + .18f * out.value; scaleY = 1f + .18f * out.value }
+        .background(s.bg).pointerInput(Unit) { }.clickable(remember { MutableInteractionSource() }, null) { }, Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Canvas(Modifier.size(168.dp)) {
+                scale(size.width / 56f, Offset.Zero) {
+                    val f = fall.value
+                    val glow = Brush.radialGradient(listOf(Accent.copy(alpha = .45f * tray.value), Color.Transparent), Offset(28f, 28f), 46f)
+                    drawCircle(glow, 46f, Offset(28f, 28f))
+                    translate(0f, -70f * (1f - f)) {
+                        rotate(-166f + 180f * f, Offset(28.5f, 20.5f)) { drawRoundRect(Accent, Offset(17f, 9f), Size(23f, 23f), CornerRadius(7f)) }
+                    }
+                    val full = PathParser().parsePathString("M13 33v4a9 9 0 0 0 9 9h12a9 9 0 0 0 9-9v-4").toPath()
+                    val part = Path()
+                    val measure = PathMeasure()
+                    measure.setPath(full, false)
+                    measure.getSegment(0f, measure.length * tray.value, part, true)
+                    translate(0f, (f - 1f).coerceAtLeast(0f) * 18f) {
+                        drawPath(part, Color(0xFFFFC447), style = Stroke(5f, cap = StrokeCap.Round))
+                    }
+                }
+            }
+            Txt("Tierly", 40, 800, modifier = Modifier.graphicsLayer { alpha = word.value; translationY = (1f - word.value) * 24.dp.toPx() })
+        }
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent { App() }
+    }
+}
+
+@Composable
+fun App() {
+    val c = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { c.getSharedPreferences("s", 0) }
+    var theme by remember { mutableStateOf(prefs.getString("theme", "auto")!!) }
+    var titles by remember { mutableStateOf(prefs.getBoolean("titles", false)) }
+    var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
+    var low by remember { mutableStateOf(prefs.getBoolean("low", false)) }
+    remember { ru = prefs.getBoolean("ru", Locale.getDefault().language == "ru"); true }
+    fun put(k: String, v: Boolean) = prefs.edit().putBoolean(k, v).apply()
+    val vibrator = remember { c.getSystemService(Vibrator::class.java) }
+    buzz = { kind ->
+        if (haptics) vibrator.vibrate(VibrationEffect.createPredefined(
+            intArrayOf(VibrationEffect.EFFECT_TICK, VibrationEffect.EFFECT_CLICK, VibrationEffect.EFFECT_HEAVY_CLICK)[kind]))
+    }
+    val dark = if (theme == "auto") isSystemInDarkTheme() else theme == "dark"
+    val skin = remember(dark) { Skin(dark) }
+    SideEffect {
+        val bars = WindowCompat.getInsetsController((view.context as Activity).window, view)
+        bars.isAppearanceLightStatusBars = !dark
+        bars.isAppearanceLightNavigationBars = !dark
+    }
+
+    var boards by remember { mutableStateOf(load(c)) }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var splash by rememberSaveable { mutableStateOf(true) }
+    var originY by remember { mutableStateOf(.5f) }
+    var dialog by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
+    fun commit(l: List<Board>) { boards = l; save(c, l) }
+    fun change(b: Board) = commit(boards.map { if (it.id == b.id) b else it })
+    fun close() { dialog = null }
+    fun info(title: String, text: String) { dialog = { Sheet(title, ::close, cancel = false) { Txt(text) } } }
+    BackHandler(settings || openId != null) { if (settings) settings = false else openId = null }
+
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) { backup(c, uri, boards) }
+            if (!ok) info(tr("File not saved", "Файл не сохранён"), tr("The backup could not be written.", "Не удалось записать копию."))
+        }
+    }
+    val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val restored = withContext(Dispatchers.IO) { restore(c, uri) }
+            if (restored == null) info(tr("Restore failed", "Не удалось восстановить"), tr("This is not a Tierly backup.", "Это не резервная копия Tierly."))
+            else {
+                dialog = {
+                    Sheet(tr("Replace all boards?", "Заменить все доски?"), ::close, onOk = { commit(restored) }) {
+                        Txt(tr("Current boards will be overwritten by the backup.", "Текущие доски заменятся копией."))
+                    }
+                }
+            }
+        }
+    }
+
+    fun newBoard() {
+        dialog = {
+            var name by remember { mutableStateOf("") }
+            Sheet(tr("New board", "Новая доска"), ::close, onOk = {
+                if (name.isNotBlank()) {
+                    val b = Board(uid(), name.trim(), listOf("S", "A", "B", "C", "D").mapIndexed { n, s -> Tier(s, BASE[n]) })
+                    commit(boards + b)
+                    openId = b.id
+                }
+            }) { Input(name, { name = it.take(60) }, tr("Board name", "Название доски")) }
+        }
+    }
+    fun menu(b: Board) {
+        dialog = {
+            var name by remember { mutableStateOf(b.name) }
+            var delete by remember { mutableStateOf(false) }
+            Sheet(b.name, ::close, onOk = {
+                if (delete) {
+                    b.items.forEach { java.io.File(it.path).delete() }
+                    commit(boards.filter { it.id != b.id })
+                } else change(b.copy(name = name.ifBlank { b.name }))
+            }) {
+                Input(name, { name = it.take(60) }, tr("Board name", "Название доски"))
+                Check(tr("Delete board", "Удалить доску"), delete) { delete = it }
+            }
+        }
+    }
+    fun send(b: Board, night: Boolean, wide: Boolean, jpeg: Boolean) {
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) {
+                runCatching { savePicture(c, drawBoard(c, b, night, titles, meta(b, false), wide, if (low) .7f else 1f), jpeg) }.getOrNull()
+            }
+            if (uri == null) info(tr("Image not saved", "Картинка не сохранена"), tr("Could not create the image.", "Не удалось создать картинку."))
+            else {
+                Toast.makeText(c, tr("Saved to gallery", "Сохранено в галерею"), Toast.LENGTH_SHORT).show()
+                val intent = Intent(Intent.ACTION_SEND).setType(if (jpeg) "image/jpeg" else "image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                intent.clipData = ClipData.newRawUri("", uri)
+                c.startActivity(Intent.createChooser(intent, null))
+            }
+        }
+    }
+    fun share(b: Board) {
+        dialog = {
+            var night by remember { mutableStateOf(dark) }
+            var wide by remember { mutableStateOf(false) }
+            var jpeg by remember { mutableStateOf(false) }
+            val preview by produceState<ImageBitmap?>(null, night, wide) {
+                value = withContext(Dispatchers.IO) { runCatching { drawBoard(c, b, night, titles, meta(b, false), wide, .5f).asImageBitmap() }.getOrNull() }
+            }
+            Sheet(tr("Export", "Экспорт"), ::close, ok = tr("Save and share", "Сохранить и отправить"), onOk = { send(b, night, wide, jpeg) }) {
+                Box(Modifier.fillMaxWidth().height(230.dp).animateContentSize(), Alignment.Center) {
+                    preview?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                }
+                Choice("PNG", "JPEG", jpeg) { jpeg = it }
+                Choice(tr("Light", "Светлая"), tr("Dark", "Тёмная"), night) { night = it }
+                Choice(tr("Vertical", "Вертикально"), tr("Horizontal", "Горизонтально"), wide) { wide = it }
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalSkin provides skin) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(skin.bg)) {
+            val max = ((minOf(maxWidth.value, 640f) - 120) / 34).toInt().coerceIn(3, 7)
+            val soft by animateDpAsState(if (dialog != null) 18.dp else 0.dp, tween(280), label = "blur")
+            Box(Modifier.fillMaxSize().then(if (soft > 0.dp) Modifier.blur(soft) else Modifier)) {
+            Haze()
+            AnimatedContent(if (settings) "settings" else openId ?: "home", transitionSpec = {
+                (fadeIn(tween(380)) + scaleIn(spring(.8f, 300f), .84f, TransformOrigin(.5f, originY))) togetherWith fadeOut(tween(160))
+            }, label = "screen") { screen ->
+                val open = boards.find { it.id == screen }
+                Box(Modifier.fillMaxSize()) {
+                    if (screen == "settings") Page {
+                        Pill(Modifier.size(48.dp), onClick = { settings = false }) { BackIcon() }
+                        Txt(tr("Settings", "Настройки"), 38, 800, modifier = Modifier.padding(6.dp, 12.dp))
+                        Group(tr("Appearance", "Оформление")) {
+                            Line(tr("Theme", "Тема"), when (theme) { "dark" -> tr("dark", "Тёмная"); "light" -> tr("light", "Светлая"); else -> tr("auto", "Как в системе") }) {
+                                theme = when (theme) { "auto" -> "dark"; "dark" -> "light"; else -> "auto" }
+                                prefs.edit().putString("theme", theme).apply()
+                            }
+                            Line(tr("Language", "Язык"), tr("English", "Русский")) { ru = !ru; put("ru", ru) }
+                            Line(tr("Show item titles", "Подписи картинок"), toggle = titles) { titles = !titles; put("titles", titles) }
+                            Line(tr("Haptics", "Вибрация"), toggle = haptics) { haptics = !haptics; put("haptics", haptics) }
+                        }
+                        Group(tr("Data", "Данные")) {
+                            Line(tr("Back up boards", "Резервная копия")) { saver.launch("tierly-backup.json") }
+                            Line(tr("Restore backup", "Восстановить копию")) { opener.launch(arrayOf("*/*")) }
+                            Line(tr("Export quality", "Качество экспорта"), if (low) tr("Standard", "Обычное") else tr("High", "Высокое")) { low = !low; put("low", low) }
+                        }
+                        Group(tr("About", "О приложении")) {
+                            Line(tr("Send feedback", "Отправить отзыв")) { dialog = {
+                                val links = LocalUriHandler.current
+                                Sheet(tr("Send feedback", "Отправить отзыв"), ::close, cancel = false) {
+                                    BasicText(tr("Project developer", "Разраб проекта"), Modifier.tap { runCatching { links.openUri("https://t.me/deadweight225") } }.padding(vertical = 8.dp),
+                                        TextStyle(color = Accent, fontSize = 18.sp, fontFamily = jakarta, fontWeight = FontWeight(800), textDecoration = TextDecoration.Underline))
+                                }
+                            } }
+                            Line(tr("Privacy policy", "Конфиденциальность")) {
+                                info(tr("Privacy policy", "Конфиденциальность"), tr("Your boards and pictures are stored only on this device. Tierly does not send them anywhere.",
+                                    "Доски и картинки хранятся только на этом устройстве. Tierly никуда их не отправляет."))
+                            }
+                        }
+                    } else if (open != null) BoardScreen(open, titles, { openId = null }, ::change, { share(open) },
+                        rename = { n ->
+                            dialog = {
+                                var name by remember { mutableStateOf(open.tiers[n].name) }
+                                Sheet(tr("Rename tier", "Переименовать тир"), ::close, onOk = {
+                                    if (name.isNotBlank()) change(open.copy(tiers = open.tiers.mapIndexed { k, t -> if (k == n) t.copy(name = name) else t }))
+                                }) { Input(name, { name = it.take(4) }, tr("Name", "Название")) }
+                            }
+                        },
+                        edit = { dialog = { TierEditor(open, ::close) { change(it) } } },
+                        skipped = { info(tr("Some pictures were skipped", "Часть картинок пропущена"), tr("Some files could not be read.", "Некоторые файлы не удалось прочитать.")) })
+                    else {
+                        Page {
+                            Row(Modifier.padding(8.dp, 36.dp, 8.dp, 0.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Logo(); Title() }
+                            Txt(tr("Your boards", "Ваши доски") + " · ${boards.size}", 13, color = skin.mut, modifier = Modifier.padding(8.dp, 0.dp, 8.dp, 8.dp))
+                            if (boards.isEmpty()) Txt(tr("No boards yet. Create your first one.", "Досок пока нет. Создайте первую."), modifier = Modifier.padding(8.dp))
+                            boards.forEachIndexed { i, b ->
+                                key(b.id) {
+                                    BoardCard(b, i, max, { change(b.copy(closed = !b.closed)) }, { y ->
+                                        originY = (y / view.height).coerceIn(0f, 1f)
+                                        openId = b.id
+                                    }, { menu(b) })
+                                }
+                            }
+                            Spacer(Modifier.height(130.dp))
+                        }
+                        Bar {
+                            Pill(Modifier.size(48.dp), onClick = { originY = .95f; settings = true }) { GearIcon() }
+                            Pill(Modifier.weight(1f), main = true, onClick = ::newBoard) { Txt(tr("+ New board", "+ Новая доска"), 16, 800, OnAccent) }
+                        }
+                    }
+                }
+            }
+            }
+            dialog?.invoke()
+            if (splash) Splash { splash = false }
+        }
+    }
+}

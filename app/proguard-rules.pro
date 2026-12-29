@@ -1,1 +1,0 @@
-# TIERLY ProGuard rules.
