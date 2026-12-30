@@ -1,7 +1,41 @@
-# Tierly
-Native Android tier list app (Kotlin, Jetpack Compose).
+# TIERLY
 
-Download the APK from the GitHub Actions run, or open the project in Android Studio.
+**TIERLY** — нативное Android-приложение для создания красивых тир-листов, сортировки изображений и оформления собственных рейтингов.
 
-The key in app/debug.keystore is for test builds only. Use your own private key for a store release.
-Font: Plus Jakarta Sans, see OFL.txt.
+[English version](README.en.md) · [Скачать APK](https://github.com/NozomilaQ/TIERLY/releases/latest) · [Все релизы](https://github.com/NozomilaQ/TIERLY/releases)
+
+## Возможности
+
+- Создание нескольких досок с собственными тир-листами.
+- Добавление изображений через поиск и выбор нескольких картинок.
+- Перетаскивание изображений между тирами и нижним лотком.
+- Настройка внешнего вида досок, цветов и оформления.
+- Названия и заметки для изображений, просмотр в увеличенном виде.
+- Дуэльное сравнение изображений.
+- Экспорт готовых тир-листов, включая «Топ-5» и «Итоги года».
+- Обмен досками через файлы `.tierly`.
+- Закрепление важных досок и автоматическое резервное копирование.
+
+## Скачать
+
+Последняя версия: **0.5.0**.
+
+[**Скачать TIERLY APK**](https://github.com/NozomilaQ/TIERLY/releases/latest)
+
+Для обновления установите APK поверх предыдущей версии. Не удаляйте приложение перед обновлением, чтобы сохранить локальные данные. Перед установкой новой версии рекомендуется сделать резервную копию досок.
+
+## Технологии
+
+- Kotlin
+- Jetpack Compose
+- Android SDK
+- Material Design 3
+
+## Разработка
+
+Исходный код проекта доступен в этом репозитории. Приложение собирается через GitHub Actions.
+
+**Разработчик:** [NozomilaQ](https://github.com/NozomilaQ)
+
+---
+[English version / README.en.md](README.en.md)
