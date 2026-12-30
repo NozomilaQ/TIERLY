@@ -231,14 +231,31 @@ fun Pill(modifier: Modifier = Modifier, main: Boolean = false, onClick: () -> Un
     Box(modifier.press(onClick).heightIn(min = 48.dp).then(look), Alignment.Center) { content() }
 }
 
+/** Blurs whatever was recorded into [content] behind a bar. */
+@Composable
+fun frostedUnder(content: androidx.compose.ui.graphics.layer.GraphicsLayer, origin: Offset): Modifier {
+    val frost = rememberGraphicsLayer()
+    var at by remember { mutableStateOf(Offset.Zero) }
+    val fill = LocalSkin.current.solid.copy(alpha = .55f)
+    return Modifier.onGloballyPositioned { at = it.positionInRoot() }.drawBehind {
+        val shape = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(36.dp.toPx()))) }
+        frost.record { translate(origin.x - at.x, origin.y - at.y) { drawLayer(content) } }
+        frost.renderEffect = BlurEffect(22.dp.toPx(), 22.dp.toPx(), TileMode.Clamp)
+        clipPath(shape) {
+            drawLayer(frost)
+            drawRect(fill)
+        }
+    }
+}
+
 @Composable
 fun BoxScope.Bar(under: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(
     Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 16.dp).widthIn(max = 616.dp).fillMaxWidth()
         .rise(0, 100).then(under).glass(36).padding(8.dp), Arrangement.spacedBy(8.dp), content = content)
 
 @Composable
-fun Page(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp, 24.dp),
+fun Page(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxSize().then(modifier).statusBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp, 24.dp),
     Arrangement.spacedBy(8.dp), content = content)
 
 @Composable
@@ -472,75 +489,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         }
     }
     val content = rememberGraphicsLayer()
-    val frost = rememberGraphicsLayer()
-    var barAt by remember { mutableStateOf(Offset.Zero) }
-    val fill = LocalSkin.current.solid.copy(alpha = .55f)
-    val frosted = Modifier.onGloballyPositioned { barAt = it.positionInRoot() }.drawBehind {
-        val shape = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(36.dp.toPx()))) }
-        frost.record { translate(origin.x - barAt.x, origin.y - barAt.y) { drawLayer(content) } }
-        frost.renderEffect = BlurEffect(22.dp.toPx(), 22.dp.toPx(), TileMode.Clamp)
-        clipPath(shape) {
-            drawLayer(frost)
-            drawRect(fill)
-        }
-    }
-    val loose = b.items.any { it.tier < 0 } || sel != null
-            val tierRow: @Composable (Int) -> Unit = { n ->
-                val t = b.tiers.getOrNull(n) ?: Tier("?", 0xFF888888)
-                val color = Color(t.color)
-                key(n) {
-                    DisposableEffect(Unit) { onDispose { rows.remove(n) } }
-                    val k by animateFloatAsState(if (hot == n) 1.025f else 1f, spring(.72f, 220f), label = "row")
-                    val shine = if (hot == n) Modifier.glow(color.copy(alpha = .5f), 24.dp, 24.dp, 0.dp) else Modifier
-                    val edge = if (hot == n) Modifier.border(2.dp, color, RoundedCornerShape(24.dp)) else Modifier
-                    Box(Modifier.fillMaxWidth().rise(n + 1).graphicsLayer { scaleX = k; scaleY = k }.onGloballyPositioned { rows[n] = it.boundsInRoot() }
-                        .then(shine).glass(24, color).then(edge).tap { sel?.let { move(it, n) } }.animateContentSize(spring(.88f, 160f)).padding(5.dp)) {
-                        Cells(n < 0) {
-                            b.items.filter { it.tier == n }.forEach { item ->
-                                key(item.id, moves) {
-                                    val chosen = if (sel == item.id) Modifier.glow(Accent.copy(alpha = .55f), 13.dp, 14.dp, 6.dp).border(3.dp, Accent, RoundedCornerShape(13.dp)) else Modifier
-                                    Thumb(item.path, 46, 60, Modifier
-                                        .onGloballyPositioned { spots[item.id] = it.boundsInRoot() }
-                                        .flip(item.id, memory, scroll, n >= 0)
-                                        .graphicsLayer {
-                                            alpha = if (drag == item.id) .25f else 1f
-                                            translationY = if (sel == item.id) -4.dp.toPx() else 0f
-                                        }
-                                        .then(chosen)
-                                        .pointerInput(item.id, guard, sel == item.id) {
-                                            if (guard && sel != item.id) return@pointerInput
-                                            if (n < 0) {
-                                                detectVerticalDragGestures(
-                                                    onDragStart = { finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it; pos = finger; angle = 0f; drag = item.id; buzz(1) },
-                                                    onDragEnd = { release() }, onDragCancel = { drag = null; hot = null }
-                                                ) { pointer, _ -> finger += pointer.positionChange(); pointer.consume() }
-                                                return@pointerInput
-                                            }
-                                            detectDragGestures(
-                                                onDragStart = {
-                                                    finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it
-                                                    pos = finger
-                                                    angle = 0f
-                                                    drag = item.id
-                                                    buzz(1)
-                                                },
-                                                onDragEnd = { release() },
-                                                onDragCancel = { drag = null; hot = null }
-                                            ) { change, amount -> change.consume(); finger += amount }
-                                        }
-                                        .combinedClickable(remember { MutableInteractionSource() }, null,
-                                            onLongClick = { if (drag == null) { buzz(1); view(item) } },
-                                            onClick = { buzz(0); sel = if (sel == item.id) null else item.id }),
-                                        mark = item.note.isNotEmpty())
-                                }
-                            }
-                        }
-                        Box(Modifier.matchParentSize()) {
-                            Tag(t, Modifier.width(48.dp).fillMaxHeight().then(if (n >= 0) Modifier.tap { sel?.let { move(it, n) } ?: rename(n) } else Modifier))
-                        }
-                    }
-                }
-            }
+    val frosted = frostedUnder(content, origin)
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot(); height = it.size.height }) {
         Column(Modifier.fillMaxSize().then(if (search) Modifier.blur(20.dp) else Modifier).drawWithContent {
             content.record { this@drawWithContent.drawContent() }
@@ -787,7 +736,7 @@ fun App() {
     var boards by remember { mutableStateOf(load(c)) }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
-    var tiermaker by remember { mutableStateOf(false) }
+    var tiermaker by remember { mutableStateOf<String?>(null) }
     var splash by rememberSaveable { mutableStateOf(true) }
     var originY by remember { mutableStateOf(.5f) }
     var dialog by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
@@ -1051,7 +1000,12 @@ fun App() {
                             }
                         })
                     else {
-                        Page {
+                        val behind = rememberGraphicsLayer()
+                        var start by remember { mutableStateOf(Offset.Zero) }
+                        Page(Modifier.onGloballyPositioned { start = it.positionInRoot() }.drawWithContent {
+                            behind.record { this@drawWithContent.drawContent() }
+                            drawLayer(behind)
+                        }) {
                             Row(Modifier.padding(8.dp, 36.dp, 8.dp, 0.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Logo(); Title() }
                             Txt(tr("Your boards", "Ваши доски") + " · ${boards.size}", 13, color = skin.mut, modifier = Modifier.padding(8.dp, 0.dp, 8.dp, 8.dp))
                             if (boards.isEmpty()) Txt(tr("No boards yet. Create your first one.", "Досок пока нет. Создайте первую."), modifier = Modifier.padding(8.dp))
@@ -1066,12 +1020,22 @@ fun App() {
                             }
                             Spacer(Modifier.height(130.dp))
                         }
-                        Bar {
+                        Bar(frostedUnder(behind, start)) {
                             Pill(Modifier.size(48.dp), onClick = { originY = .95f; settings = true }) { GearIcon() }
                             Pill(Modifier.size(48.dp), onClick = {
                                 dialog = {
                                     Sheet(tr("Import", "Импорт"), ::close, ok = tr("Board from file", "Доска из файла"), onOk = { importer.launch(arrayOf("*/*")) }) {
-                                        Pill(Modifier.fillMaxWidth(), onClick = { close(); tiermaker = true }) { Txt("TierMaker", 16, 800) }
+                                        Pill(Modifier.fillMaxWidth(), onClick = {
+                                            dialog = {
+                                                var link by remember { mutableStateOf("") }
+                                                Sheet("TierMaker", ::close, ok = tr("Import by link", "Импорт по ссылке"), onOk = {
+                                                    if (link.isNotBlank()) tiermaker = link.trim()
+                                                }) {
+                                                    Input(link, { link = it }, "tiermaker.com/create/…")
+                                                    Pill(Modifier.fillMaxWidth(), onClick = { close(); tiermaker = "" }) { Txt(tr("Open the site", "Открыть сайт"), 16, 800) }
+                                                }
+                                            }
+                                        }) { Txt("TierMaker", 16, 800) }
                                     }
                                 }
                             }) { Icon("M12 4v11M7 10l5 5 5-5M5 20h14") }
@@ -1081,7 +1045,7 @@ fun App() {
                 }
             }
             }
-            if (tiermaker) TierMaker({ tiermaker = false }) { board -> commit(boards + board); tiermaker = false; openId = board.id }
+            tiermaker?.let { link -> TierMaker(link, { tiermaker = null }) { board -> commit(boards + board); tiermaker = null; openId = board.id } }
             Debris()
             AnimatedVisibility(undo != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp),
                 enter = fadeIn(tween(400)) + scaleIn(spring(.7f, 250f), .8f), exit = fadeOut(tween(400))) {

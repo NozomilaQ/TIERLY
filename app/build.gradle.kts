@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "app.tierly"
     compileSdk = 35
-    defaultConfig { applicationId = "app.tierly"; minSdk = 29; targetSdk = 35; versionCode = 8; versionName = "0.5.5" }
+    defaultConfig { applicationId = "app.tierly"; minSdk = 29; targetSdk = 35; versionCode = 9; versionName = "0.5.6" }
     // A fixed debug key, so that a new build installs over the old one.
     signingConfigs {
         getByName("debug") {
