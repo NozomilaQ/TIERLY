@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -364,11 +365,15 @@ fun BoardCard(b: Board, i: Int, max: Int, toggle: () -> Unit, open: (Float) -> U
 
 // Animates an item from its previous place (also across rows) and pops in new ones.
 @Composable
-fun Modifier.flip(id: String, memory: MutableMap<String, Offset>, scroll: ScrollState): Modifier {
+fun Modifier.flip(id: String, memory: MutableMap<String, Offset>, scroll: ScrollState, moving: Boolean): Modifier {
     val off = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val born = remember { Animatable(if (id in memory) 1f else .3f) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { born.animateTo(1f, spring(.7f, 180f)) }
+    if (!moving) {
+        SideEffect { memory.remove(id) }
+        return graphicsLayer { scaleX = born.value; scaleY = born.value }
+    }
     return onGloballyPositioned {
         val p = it.positionInRoot() + Offset(0f, scroll.value.toFloat())
         val old = memory.put(id, p)
@@ -383,13 +388,13 @@ fun Modifier.flip(id: String, memory: MutableMap<String, Offset>, scroll: Scroll
 @Composable
 fun Cells(tray: Boolean, content: @Composable () -> Unit) {
     val base = Modifier.fillMaxWidth().padding(start = 54.dp).heightIn(min = 60.dp)
-    if (tray) Row(base.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) { content() }
+    if (tray) FlowRow(base.heightIn(max = 300.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) { content() }
     else FlowRow(base, Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) { content() }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> Unit, share: () -> Unit, rename: (Int) -> Unit, edit: () -> Unit, skipped: () -> Unit, duel: () -> Unit,
+fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> Unit, share: () -> Unit, rename: (Int) -> Unit, edit: () -> Unit, skipped: () -> Unit, duel: () -> Unit, view: (Item) -> Unit,
     guard: Boolean, ask: (@Composable () -> Unit) -> Unit, close: () -> Unit) {
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -408,6 +413,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
     var hot by remember { mutableStateOf<Int?>(null) }
     var sel by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(true) }
     var moves by remember { mutableStateOf(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         scope.launch {
@@ -433,6 +439,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         memory[id] = Offset(pos.x - 26 * dp, pos.y - 14 * dp + scroll.value)
         moves++
         val row = rowAt(finger) ?: return
+        if (row == -1 && item.tier == -1) return
         if (spots[id]?.inflate(4 * dp)?.contains(finger) == true) return
         val from = latest.items.indexOf(item)
         val rest = latest.items - item
@@ -489,7 +496,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                                     val chosen = if (sel == item.id) Modifier.glow(Accent.copy(alpha = .55f), 13.dp, 14.dp, 6.dp).border(3.dp, Accent, RoundedCornerShape(13.dp)) else Modifier
                                     Thumb(item.path, 46, 60, Modifier
                                         .onGloballyPositioned { spots[item.id] = it.boundsInRoot() }
-                                        .flip(item.id, memory, scroll)
+                                        .flip(item.id, memory, scroll, n >= 0)
                                         .graphicsLayer {
                                             alpha = if (drag == item.id) .25f else 1f
                                             translationY = if (sel == item.id) -4.dp.toPx() else 0f
@@ -497,14 +504,6 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                                         .then(chosen)
                                         .pointerInput(item.id, guard, sel == item.id) {
                                             if (guard && sel != item.id) return@pointerInput
-                                            if (n < 0) {
-                                                // Sideways scrolls the tray, pulling up takes the picture.
-                                                detectVerticalDragGestures(
-                                                    onDragStart = { finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it; pos = finger; angle = 0f; drag = item.id; buzz(1) },
-                                                    onDragEnd = { release() }, onDragCancel = { drag = null; hot = null }
-                                                ) { c, _ -> finger += c.positionChange(); c.consume() }
-                                                return@pointerInput
-                                            }
                                             detectDragGestures(
                                                 onDragStart = {
                                                     finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it
@@ -517,7 +516,9 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                                                 onDragCancel = { drag = null; hot = null }
                                             ) { change, amount -> change.consume(); finger += amount }
                                         }
-                                        .tap { sel = if (sel == item.id) null else item.id },
+                                        .combinedClickable(remember { MutableInteractionSource() }, null,
+                                            onLongClick = { if (drag == null) { buzz(1); view(item) } },
+                                            onClick = { buzz(0); sel = if (sel == item.id) null else item.id }),
                                         name = if (titles && caption(item.name)) item.name else "")
                                 }
                             }
@@ -543,10 +544,20 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
             if (loose) Spacer(Modifier.height(130.dp))
             Spacer(Modifier.height(130.dp))
         }
-        if (loose) Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 0.dp, 12.dp, 98.dp)
-            .glass(30, LocalSkin.current.solid).background(LocalSkin.current.solid.copy(alpha = .85f)).padding(6.dp)) {
-            if (b.items.any { it.tier < 0 }) Txt(tr("Duel: rank by choosing  ›", "Дуэль: расставить выбором  ›"), 13, 800, Accent, Modifier.tap(duel).padding(8.dp))
-            tierRow(-1)
+        if (loose) {
+            var tall by remember { mutableStateOf(0) }
+            // It slides away while a picture is carried, so the lower tiers stay free.
+            val away by animateFloatAsState(if (drag != null) 1f else 0f, spring(.85f, 220f), label = "tray")
+            Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 0.dp, 12.dp, 98.dp)
+                .graphicsLayer { translationY = away * (tall - 44.dp.toPx()).coerceAtLeast(0f) }.onSizeChanged { tall = it.height }
+                .glass(30).background(LocalSkin.current.solid.copy(alpha = .92f)).animateContentSize(spring(.85f, 220f)).padding(6.dp)) {
+                Row(Modifier.fillMaxWidth().pointerInput(Unit) { detectVerticalDragGestures { c, dy -> c.consume(); if (dy < -2) open = true else if (dy > 2) open = false } }
+                    .tap { open = !open }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt((if (open) "▼  " else "▲  ") + tr("Unranked", "Без тира") + " · " + b.items.count { it.tier < 0 }, 13, 800, modifier = Modifier.weight(1f))
+                    if (b.items.any { it.tier < 0 }) Txt(tr("Duel ›", "Дуэль ›"), 13, 800, Accent, Modifier.tap(duel))
+                }
+                if (open) tierRow(-1)
+            }
         }
         Bar(frosted) {
             Pill(onClick = {
@@ -604,7 +615,7 @@ fun TierEditor(b: Board, close: () -> Unit, done: (Board, List<Int>) -> Unit) {
         }
     }
     fun set(old: Int, t: Tier) { list = list.map { if (it.first == old) old to t else it } }
-    Sheet(tr("Edit tiers", "Тиры"), close, onOk = {
+    BottomSheet(tr("Edit tiers", "Тиры"), close, onOk = {
         val ids = list.map { it.first }
         done(b.copy(tiers = list.map { it.second.copy(name = it.second.name.ifBlank { "?" }) },
             items = b.items.map { i -> i.copy(tier = if (i.tier < 0) -1 else ids.indexOf(i.tier)) }),
@@ -691,6 +702,29 @@ fun Splash(done: () -> Unit) {
         }
     }
 }
+
+@Composable
+fun BottomSheet(title: String, onClose: () -> Unit, onOk: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
+    val skin = LocalSkin.current
+    val up = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { up.animateTo(0f, spring(.85f, 220f)) }
+    BackHandler(onBack = onClose)
+    Box(Modifier.fillMaxSize().background(Color(0x88000000)).tap(onClose), Alignment.BottomCenter) {
+        Column(Modifier.graphicsLayer { translationY = up.value * size.height }.fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)).background(skin.solid)
+            .pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding().imePadding().padding(18.dp), Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp).clip(CircleShape).background(skin.mut))
+            Txt(title, 22, 800)
+            body()
+            Pill(Modifier.fillMaxWidth(), main = true, onClick = { onOk(); onClose() }) { Txt(tr("Done", "Готово"), 16, 800, OnAccent) }
+        }
+    }
+}
+
+fun picture(c: android.content.Context, b: Board, style: Int, wide: Boolean, quality: Float, labels: Boolean, top: Int) =
+    if (top == 2) drawYear(c, b, style == 1, labels, tr("My year ", "Итоги года ") + SimpleDateFormat("yyyy", Locale.ENGLISH).format(Date(b.date)),
+        plural(b.items.size, "item", "картинка", "картинки", "картинок"))
+    else drawBoard(c, if (top == 1) topFive(b, tr("Top 5", "Топ-5")) else b, style, meta(b, false), wide, quality, labels)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -839,6 +873,9 @@ fun App() {
             var sure by remember { mutableStateOf(false) }
             Sheet(b.name, ::close, onOk = { change(b.copy(name = name.ifBlank { b.name })) }) {
                 Input(name, { name = it.take(60) }, tr("Board name", "Название доски"))
+                Pill(Modifier.fillMaxWidth(), onClick = { change(b.copy(pinned = !b.pinned)); close() }) {
+                    Txt(if (b.pinned) tr("Unpin", "Открепить") else tr("Pin to top", "Закрепить"), 16, 800)
+                }
                 Pill(Modifier.fillMaxWidth(), onClick = { close(); shareBoard(b) }) { Txt(tr("Share board", "Поделиться доской"), 16, 800) }
                 Pill(Modifier.fillMaxWidth(), onClick = {
                     if (!sure) { sure = true } else {
@@ -850,10 +887,10 @@ fun App() {
             }
         }
     }
-    fun send(b: Board, style: Int, wide: Boolean, jpeg: Boolean, labels: Boolean, top: Boolean) {
+    fun send(b: Board, style: Int, wide: Boolean, jpeg: Boolean, labels: Boolean, top: Int) {
         scope.launch {
             val uri = withContext(Dispatchers.IO) {
-                runCatching { savePicture(c, drawBoard(c, if (top) topFive(b, tr("Top 5", "Топ-5")) else b, style, meta(b, false), wide, if (low) .7f else 1f, labels), jpeg) }.getOrNull()
+                runCatching { savePicture(c, picture(c, b, style, wide, if (low) .7f else 1f, labels, top), jpeg) }.getOrNull()
             }
             if (uri == null) info(tr("Image not saved", "Картинка не сохранена"), tr("Could not create the image.", "Не удалось создать картинку."))
             else {
@@ -870,19 +907,23 @@ fun App() {
             var wide by remember { mutableStateOf(false) }
             var jpeg by remember { mutableStateOf(false) }
             var labels by remember { mutableStateOf(true) }
-            var top by remember { mutableStateOf(false) }
+            var top by remember { mutableStateOf(0) }
+            var more by remember { mutableStateOf(false) }
             val preview by produceState<ImageBitmap?>(null, style, wide, labels, top) {
-                value = withContext(Dispatchers.IO) { runCatching { drawBoard(c, if (top) topFive(b, tr("Top 5", "Топ-5")) else b, style, meta(b, false), wide, .5f, labels).asImageBitmap() }.getOrNull() }
+                value = withContext(Dispatchers.IO) { runCatching { picture(c, b, style, wide, .5f, labels, top).asImageBitmap() }.getOrNull() }
             }
             Sheet(tr("Export", "Экспорт"), ::close, ok = tr("Save and share", "Сохранить и отправить"), onOk = { send(b, style, wide, jpeg, labels, top) }) {
                 Box(Modifier.fillMaxWidth().height(180.dp).animateContentSize(), Alignment.Center) {
                     preview?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 }
-                Choice(listOf(tr("No text", "Без подписей"), tr("With text", "С подписями")), if (labels) 1 else 0) { labels = it == 1 }
-                Choice(listOf(tr("Whole list", "Весь список"), tr("Top 5", "Топ-5")), if (top) 1 else 0) { top = it == 1 }
-                Choice(listOf("PNG", "JPEG"), if (jpeg) 1 else 0) { jpeg = it == 1 }
                 Choice(listOf(tr("Light", "Светлая"), tr("Dark", "Тёмная")), style) { style = it }
                 Choice(listOf(tr("Vertical", "Вертикально"), tr("Horizontal", "Горизонтально")), if (wide) 1 else 0) { wide = it == 1 }
+                Pill(Modifier.fillMaxWidth(), onClick = { more = !more }) { Txt((if (more) "▲  " else "▼  ") + tr("More options", "Дополнительно")) }
+                if (more) {
+                    Choice(listOf(tr("No text", "Без подписей"), tr("With text", "С подписями")), if (labels) 1 else 0) { labels = it == 1 }
+                    Choice(listOf("PNG", "JPEG"), if (jpeg) 1 else 0) { jpeg = it == 1 }
+                    Choice(listOf(tr("Whole list", "Весь список"), tr("Top 5", "Топ-5"), tr("My year", "Итоги")), top) { top = it }
+                }
             }
         }
     }
@@ -959,14 +1000,31 @@ fun App() {
                             }
                         },
                         skipped = { info(tr("Some pictures were skipped", "Часть картинок пропущена"), tr("Some files could not be read.", "Некоторые файлы не удалось прочитать.")) },
-                        guard = guard, ask = { dialog = it }, close = ::close, duel = { duel = open.id })
+                        guard = guard, ask = { dialog = it }, close = ::close, duel = { duel = open.id }, view = { item ->
+                            dialog = {
+                                var name by remember { mutableStateOf(item.name) }
+                                var note by remember { mutableStateOf(item.note) }
+                                Sheet(tr("Picture", "Картинка"), ::close, onOk = {
+                                    change(open.copy(items = open.items.map { if (it.id == item.id) it.copy(name = name, note = note) else it }))
+                                }) {
+                                    Box(Modifier.fillMaxWidth(), Alignment.Center) { Thumb(item.path, 180, 240, r = 24) }
+                                    Input(name, { name = it.take(60) }, tr("Name", "Название"))
+                                    Input(note, { note = it.take(300) }, tr("Note", "Заметка"))
+                                    Pill(Modifier.fillMaxWidth(), onClick = {
+                                        change(open.copy(items = open.items.filter { it.id != item.id }))
+                                        close()
+                                    }) { Txt(tr("Delete", "Удалить"), 16, 800, Color(0xFFFF6B5A)) }
+                                }
+                            }
+                        })
                     else {
                         Page {
                             Row(Modifier.padding(8.dp, 36.dp, 8.dp, 0.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Logo(); Title() }
                             Txt(tr("Your boards", "Ваши доски") + " · ${boards.size}", 13, color = skin.mut, modifier = Modifier.padding(8.dp, 0.dp, 8.dp, 8.dp))
                             if (boards.isEmpty()) Txt(tr("No boards yet. Create your first one.", "Досок пока нет. Создайте первую."), modifier = Modifier.padding(8.dp))
-                            boards.forEachIndexed { i, b ->
+                            boards.sortedByDescending { it.pinned }.forEachIndexed { i, b ->
                                 key(b.id) {
+                                    if (b.pinned) Txt(tr("PINNED", "ЗАКРЕПЛЕНО"), 12, 800, Accent, Modifier.padding(start = 12.dp))
                                     BoardCard(b, i, max, { change(b.copy(closed = !b.closed)) }, { y ->
                                         originY = (y / view.height).coerceIn(0f, 1f)
                                         openId = b.id

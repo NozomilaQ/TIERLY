@@ -13,6 +13,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -30,8 +32,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -174,8 +174,8 @@ private fun bytes(url: String): ByteArray {
 class Found(val thumb: String, val full: String)
 
 // Bing Images keeps each result's addresses as escaped JSON inside the page.
-private fun search(query: String): List<Found> {
-    val page = String(bytes("https://www.bing.com/images/async?q=" + Uri.encode(query) + "&first=0&count=60&mmasync=1"))
+private fun search(query: String, first: Int, vertical: Boolean): List<Found> {
+    val page = String(bytes("https://www.bing.com/images/async?q=" + Uri.encode(query) + "&first=$first&count=60&mmasync=1" + if (vertical) "&qft=+filterui:aspect-tall" else ""))
         .replace("&quot;", "\"").replace("&amp;", "&")
     return Regex("\"murl\":\"(.*?)\".*?\"turl\":\"(.*?)\"").findAll(page)
         .map { Found(it.groupValues[2], it.groupValues[1]) }.distinctBy { it.thumb }.take(60).toList()
@@ -209,7 +209,8 @@ private fun ResultCell(found: Found, added: Boolean, add: () -> Unit) {
 }
 
 @Composable
-fun WebSearch(close: () -> Unit, add: (Item) -> Unit) = Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+fun WebSearch(close: () -> Unit, add: (Item) -> Unit) {
+    BackHandler(onBack = close)
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -219,6 +220,7 @@ fun WebSearch(close: () -> Unit, add: (Item) -> Unit) = Dialog(close, DialogProp
     var status by remember { mutableStateOf("") }
     val added = remember { mutableStateListOf<Found>() }
     var busy by remember { mutableStateOf(false) }
+    var tall by remember { mutableStateOf(1) }
     fun go() {
         val wanted = query.trim()
         if (wanted.isEmpty()) return
@@ -226,7 +228,7 @@ fun WebSearch(close: () -> Unit, add: (Item) -> Unit) = Dialog(close, DialogProp
         status = tr("Searching…", "Ищу…")
         results = emptyList()
         scope.launch {
-            val answer = withContext(Dispatchers.IO) { runCatching { search(wanted) } }
+            val answer = withContext(Dispatchers.IO) { runCatching { search(wanted, 0, tall == 1) } }
             results = answer.getOrDefault(emptyList())
             status = when {
                 answer.isFailure -> tr("No connection to the search service", "Нет связи с поиском") + ": " + answer.exceptionOrNull()?.javaClass?.simpleName
@@ -235,17 +237,29 @@ fun WebSearch(close: () -> Unit, add: (Item) -> Unit) = Dialog(close, DialogProp
             }
         }
     }
-    Column(Modifier.fillMaxSize().background(LocalSkin.current.solid).padding(8.dp), Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().background(LocalSkin.current.solid).pointerInput(Unit) { detectTapGestures { } }
+        .statusBarsPadding().navigationBarsPadding().imePadding().padding(8.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(Modifier.size(48.dp), onClick = close) { BackIcon() }
             Input(query, { query = it }, tr("What to find", "Что найти"), Modifier.weight(1f))
             Pill(main = true, onClick = ::go) { Txt(tr("Find", "Найти"), 14, 800, OnAccent, Modifier.padding(horizontal = 14.dp)) }
         }
+        Choice(listOf(tr("All", "Все"), tr("Vertical", "Вертикальные")), tall) { tall = it; go() }
         Txt(status, 12, color = LocalSkin.current.mut)
         LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(results, key = { it.thumb }) { found ->
                 ResultCell(found, found in added) { if (!busy && !added.remove(found)) added.add(found) }
+            }
+            if (results.isNotEmpty()) item(span = { GridItemSpan(3) }) {
+                Pill(Modifier.fillMaxWidth(), onClick = {
+                    val wanted = query.trim()
+                    scope.launch {
+                        val next = withContext(Dispatchers.IO) { runCatching { search(wanted, results.size + 1, tall == 1) }.getOrDefault(emptyList()) }
+                        val known = results.map { it.thumb }.toSet()
+                        results = results + next.filter { it.thumb !in known }
+                    }
+                }) { Txt(tr("Show more", "Показать ещё")) }
             }
         }
         if (added.isNotEmpty()) Pill(Modifier.fillMaxWidth(), main = true, onClick = {

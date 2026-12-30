@@ -13,9 +13,9 @@ import java.io.File
 import java.util.UUID
 
 data class Tier(val name: String, val color: Long)
-data class Item(val id: String, val name: String, val tier: Int, val path: String)
+data class Item(val id: String, val name: String, val tier: Int, val path: String, val note: String = "")
 data class Board(val id: String, val name: String, val tiers: List<Tier>, val items: List<Item> = emptyList(),
-    val closed: Boolean = false, val date: Long = System.currentTimeMillis())
+    val closed: Boolean = false, val date: Long = System.currentTimeMillis(), val pinned: Boolean = false)
 
 val PAL = listOf(0xFFFF6B5A, 0xFFFF5D9E, 0xFFFFA53D, 0xFFF5D547, 0xFFB5D94C, 0xFF72C96A, 0xFF35C9B0, 0xFF55A8FF, 0xFF6C7BFF, 0xFFA08FFF, 0xFFD17CF0, 0xFF9A98AB)
 val BASE = listOf(PAL[0], PAL[2], PAL[3], PAL[5], PAL[7])
@@ -25,11 +25,11 @@ fun ink(c: Long): Long = if ((c shr 16 and 255) * .299 + (c shr 8 and 255) * .58
 
 // The backup format is the same as in the web version, so boards can be moved over.
 private fun toJson(list: List<Board>, embed: Boolean) = JSONArray(list.map { b ->
-    JSONObject().put("id", b.id).put("name", b.name).put("closed", b.closed).put("date", b.date)
+    JSONObject().put("id", b.id).put("name", b.name).put("closed", b.closed).put("pinned", b.pinned).put("date", b.date)
         .put("tiers", JSONArray(b.tiers.map { it.name }))
         .put("colors", JSONArray(b.tiers.map { "#%06x".format(it.color and 0xFFFFFF) }))
         .put("items", JSONArray(b.items.map { i ->
-            val o = JSONObject().put("id", i.id).put("name", i.name).put("tier", i.tier)
+            val o = JSONObject().put("id", i.id).put("name", i.name).put("tier", i.tier).put("note", i.note)
             if (embed) o.put("src", "data:image/jpeg;base64," + Base64.encodeToString(File(i.path).readBytes(), Base64.NO_WRAP))
             else o.put("path", i.path)
         }))
@@ -52,8 +52,8 @@ private fun fromJson(c: Context, a: JSONArray) = List(a.length()) { n ->
                 f.writeBytes(Base64.decode(i.getString("src").substringAfter(','), Base64.DEFAULT))
                 f.path
             }
-            Item(i.getString("id"), i.optString("name"), i.getInt("tier"), path)
-        }, b.optBoolean("closed"), b.optLong("date", System.currentTimeMillis()))
+            Item(i.getString("id"), i.optString("name"), i.getInt("tier"), path, i.optString("note"))
+        }, b.optBoolean("closed"), b.optLong("date", System.currentTimeMillis()), b.optBoolean("pinned"))
 }
 
 fun load(c: Context): List<Board> = runCatching { fromJson(c, JSONArray(File(c.filesDir, "boards3.json").readText())) }.getOrDefault(emptyList())
@@ -196,4 +196,54 @@ fun topFive(b: Board, title: String): Board {
     if (best.isEmpty()) return b
     return b.copy(name = "$title · ${b.name}", tiers = best.mapIndexed { i, it -> Tier("${i + 1}", b.tiers[it.tier].color) },
         items = best.mapIndexed { i, it -> it.copy(tier = i) })
+}
+
+/** A poster with the winner, places 2 to 5 and the totals. */
+fun drawYear(c: Context, b: Board, dark: Boolean, labels: Boolean, title: String, total: String): Bitmap {
+    val out = Bitmap.createBitmap(1000, 1500, Bitmap.Config.ARGB_8888)
+    val x = Canvas(out)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    p.shader = LinearGradient(0f, 0f, 1000f, 1500f,
+        if (dark) intArrayOf(0xFF4A34A8.toInt(), 0xFF15122A.toInt(), 0xFF5C2450.toInt()) else intArrayOf(0xFFDCD3FF.toInt(), 0xFFF6F4FF.toInt(), 0xFFFFD6E8.toInt()),
+        null, Shader.TileMode.CLAMP)
+    x.drawRect(0f, 0f, 1000f, 1500f, p)
+    p.shader = null
+    p.typeface = c.resources.getFont(R.font.jakarta)
+    p.textAlign = Paint.Align.CENTER
+    fun text(t: String, y: Float, size: Float) {
+        p.color = if (dark) -1 else 0xFF17151F.toInt()
+        p.textSize = size
+        p.setFontVariationSettings("'wght' 800")
+        p.textScaleX = minOf(1f, 920f / maxOf(1f, p.measureText(t)))
+        x.drawText(t, 500f, y, p)
+        p.textScaleX = 1f
+    }
+    fun picture(item: Item, r: RectF, radius: Float) {
+        val bm = BitmapFactory.decodeFile(item.path) ?: return
+        val k = maxOf(r.width() / bm.width, r.height() / bm.height)
+        val shader = BitmapShader(bm, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        shader.setLocalMatrix(Matrix().apply {
+            setScale(k, k)
+            postTranslate(r.centerX() - bm.width * k / 2, r.centerY() - bm.height * k / 2)
+        })
+        p.color = -1
+        p.shader = shader
+        x.drawRoundRect(r, radius, radius, p)
+        p.shader = null
+    }
+    val best = b.items.filter { it.tier >= 0 }.sortedBy { it.tier }.take(5)
+    if (labels) {
+        text(title, 130f, 76f)
+        text(b.name, 200f, 40f)
+    }
+    best.firstOrNull()?.let {
+        picture(it, RectF(250f, 250f, 750f, 915f), 56f)
+        if (labels && caption(it.name)) text("1. " + it.name, 985f, 44f)
+    }
+    best.drop(1).forEachIndexed { i, item ->
+        val left = 62f + i * 224
+        picture(item, RectF(left, 1035f, left + 204, 1307f), 32f)
+    }
+    if (labels) text(total, 1420f, 36f)
+    return out
 }
