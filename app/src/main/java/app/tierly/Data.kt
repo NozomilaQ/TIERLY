@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.*
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -72,14 +73,34 @@ fun restore(c: Context, uri: Uri): List<Board>? = runCatching {
     fromJson(c, boards)
 }.getOrNull()
 
+private fun cover(b: Bitmap): Bitmap {
+    fun dark(p: Int) = Color.red(p) * .299 + Color.green(p) * .587 + Color.blue(p) * .114 < 40
+    fun column(x: Int) = (0 until b.height step 4).let { ys -> ys.count { dark(b.getPixel(x, it)) } > ys.count() * .92 }
+    fun line(y: Int) = (0 until b.width step 4).let { xs -> xs.count { dark(b.getPixel(it, y)) } > xs.count() * .92 }
+    var left = 0
+    var right = b.width
+    var top = 0
+    var bottom = b.height
+    while (left < b.width * .3 && column(left)) left++
+    while (right > b.width * .7 && column(right - 1)) right--
+    while (top < b.height * .3 && line(top)) top++
+    while (bottom > b.height * .7 && line(bottom - 1)) bottom--
+    var w = right - left
+    var h = bottom - top
+    if (w * 4 > h * 3) { val to = maxOf(1, h * 3 / 4); left += (w - to) / 2; w = to }
+    else { val to = maxOf(1, w * 4 / 3); top += (h - to) / 2; h = minOf(h, to) }
+    val cut = Bitmap.createBitmap(b, left, top, w, h)
+    return if (h <= 640) cut else Bitmap.createScaledBitmap(cut, maxOf(1, w * 640 / h), 640, true)
+}
+
 fun importImage(c: Context, u: Uri): Item? = runCatching {
     val bm = ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, u)) { d, info, _ ->
-        val k = minOf(1f, 640f / maxOf(info.size.width, info.size.height))
+        val k = minOf(1f, 960f / maxOf(info.size.width, info.size.height))
         d.setTargetSize(maxOf(1, (info.size.width * k).toInt()), maxOf(1, (info.size.height * k).toInt()))
         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }
     val f = File(c.filesDir, "${uid()}.img")
-    f.outputStream().use { bm.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+    f.outputStream().use { cover(bm).compress(Bitmap.CompressFormat.JPEG, 85, it) }
     var name = ""
     c.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) name = it.getString(0).orEmpty().substringBeforeLast('.')
@@ -156,11 +177,6 @@ fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, qua
             x.clipPath(Path().apply { addRoundRect(dst, 26f, 26f, Path.Direction.CW) })
             p.color = -1
             x.drawBitmap(bm, Rect(((bm.width - sw) / 2).toInt(), ((bm.height - sh) / 2).toInt(), ((bm.width + sw) / 2).toInt(), ((bm.height + sh) / 2).toInt()), dst, p)
-            if (labels && caption(item.name)) {
-                p.color = 0xAA000000.toInt()
-                x.drawRect(left, dst.bottom - 24, dst.right, dst.bottom, p)
-                text(item.name, left + 6, dst.bottom - 7, 16f, -1, 500, 84f)
-            }
             x.restore()
         }
         y += rh + 14
@@ -238,12 +254,67 @@ fun drawYear(c: Context, b: Board, dark: Boolean, labels: Boolean, title: String
     }
     best.firstOrNull()?.let {
         picture(it, RectF(250f, 250f, 750f, 915f), 56f)
-        if (labels && caption(it.name)) text("1. " + it.name, 985f, 44f)
     }
     best.drop(1).forEachIndexed { i, item ->
         val left = 62f + i * 224
         picture(item, RectF(left, 1035f, left + 204, 1307f), 32f)
     }
     if (labels) text(total, 1420f, 36f)
+    return out
+}
+
+fun saveToFolder(c: Context, tree: Uri, name: String, list: List<Board>): Uri? = runCatching {
+    val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+    val uri = DocumentsContract.createDocument(c.contentResolver, folder, "application/octet-stream", name)!!
+    check(backup(c, uri, list))
+    uri
+}.getOrNull()
+
+/** Top five: the winner large with a gold frame, the other places numbered. */
+fun drawTop(c: Context, b: Board, dark: Boolean, labels: Boolean, wide: Boolean, title: String): Bitmap {
+    val w = if (wide) 1600 else 1000
+    val h = if (wide) 900 else 1600
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val x = Canvas(out)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    p.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(),
+        if (dark) intArrayOf(0xFF241A52.toInt(), 0xFF0B0913.toInt()) else intArrayOf(0xFFE9E3FF.toInt(), 0xFFFBFAFF.toInt()), null, Shader.TileMode.CLAMP)
+    x.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+    p.shader = null
+    p.typeface = c.resources.getFont(R.font.jakarta)
+    p.textAlign = Paint.Align.CENTER
+    p.setFontVariationSettings("'wght' 800")
+    if (labels) {
+        p.color = if (dark) -1 else 0xFF17151F.toInt()
+        p.textSize = 64f
+        p.textScaleX = minOf(1f, (w - 80) / maxOf(1f, p.measureText(title)))
+        x.drawText(title, w / 2f, 120f, p)
+        p.textScaleX = 1f
+    }
+    val places = if (wide) listOf(RectF(60f, 180f, 555f, 840f)) + List(4) { RectF(595f + it * 240, 360f, 815f + it * 240, 653f) }
+    else listOf(RectF(200f, 180f, 800f, 980f)) + List(4) { RectF(50f + it * 230, 1090f, 260f + it * 230, 1370f) }
+    val medals = longArrayOf(0xFFFFC83D, 0xFFC9D1DE, 0xFFE59A5B, 0xFFA08FFF, 0xFFA08FFF)
+    b.items.filter { it.tier >= 0 }.sortedBy { it.tier }.take(5).forEachIndexed { i, item ->
+        val r = places[i]
+        val bm = BitmapFactory.decodeFile(item.path) ?: return@forEachIndexed
+        val radius = if (i == 0) 52f else 30f
+        p.color = medals[i].toInt()
+        p.setShadowLayer(if (i == 0) 60f else 26f, 0f, 10f, p.color and 0xFFFFFF or 0x88000000.toInt())
+        x.drawRoundRect(RectF(r).apply { inset(-8f, -8f) }, radius + 8, radius + 8, p)
+        p.clearShadowLayer()
+        val k = maxOf(r.width() / bm.width, r.height() / bm.height)
+        p.shader = BitmapShader(bm, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply { setScale(k, k); postTranslate(r.centerX() - bm.width * k / 2, r.centerY() - bm.height * k / 2) })
+        }
+        p.color = -1
+        x.drawRoundRect(r, radius, radius, p)
+        p.shader = null
+        p.color = medals[i].toInt()
+        val size = if (i == 0) 58f else 40f
+        x.drawCircle(r.centerX(), r.bottom, size, p)
+        p.color = 0xFF15131C.toInt()
+        p.textSize = size
+        x.drawText("${i + 1}", r.centerX(), r.bottom + size * .36f, p)
+    }
     return out
 }

@@ -18,6 +18,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -151,13 +153,14 @@ private fun Wheel(color: Long, set: (Long) -> Unit) {
 // ---------- web search ----------
 private const val AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 
-private fun bytes(url: String): ByteArray {
+fun bytes(url: String, headers: Map<String, String> = emptyMap()): ByteArray {
     require(url.startsWith("http"))
     val link = URL(url.replaceFirst("http://", "https://")).openConnection()
     link.connectTimeout = 10000
     link.readTimeout = 15000
     link.setRequestProperty("User-Agent", AGENT)
     link.setRequestProperty("Accept-Language", if (ru) "ru-RU,ru;q=0.9,en;q=0.8" else "en-US,en;q=0.9")
+    headers.forEach { (k, v) -> link.setRequestProperty(k, v) }
     return link.getInputStream().use { input ->
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(16384)
@@ -221,6 +224,7 @@ fun WebSearch(close: () -> Unit, add: (Item) -> Unit) {
     val added = remember { mutableStateListOf<Found>() }
     var busy by remember { mutableStateOf(false) }
     var tall by remember { mutableStateOf(1) }
+    val focus = remember { FocusRequester() }
     fun go() {
         val wanted = query.trim()
         if (wanted.isEmpty()) return
@@ -237,11 +241,12 @@ fun WebSearch(close: () -> Unit, add: (Item) -> Unit) {
             }
         }
     }
-    Column(Modifier.fillMaxSize().background(LocalSkin.current.solid).pointerInput(Unit) { detectTapGestures { } }
+    LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
+    Column(Modifier.fillMaxSize().background(LocalSkin.current.solid.copy(alpha = .72f)).pointerInput(Unit) { detectTapGestures { } }
         .statusBarsPadding().navigationBarsPadding().imePadding().padding(8.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(Modifier.size(48.dp), onClick = close) { BackIcon() }
-            Input(query, { query = it }, tr("What to find", "Что найти"), Modifier.weight(1f))
+            Input(query, { query = it }, tr("What to find", "Что найти"), Modifier.weight(1f).focusRequester(focus), search = ::go)
             Pill(main = true, onClick = ::go) { Txt(tr("Find", "Найти"), 14, 800, OnAccent, Modifier.padding(horizontal = 14.dp)) }
         }
         Choice(listOf(tr("All", "Все"), tr("Vertical", "Вертикальные")), tall) { tall = it; go() }
