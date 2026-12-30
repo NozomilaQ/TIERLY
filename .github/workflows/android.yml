@@ -22,6 +22,7 @@ jobs:
         id: apply
         run: |
           set -euo pipefail
+          git pull --rebase origin main
           shopt -s nullglob
           archives=(TIERLY-*-update.zip)
           if [ "${#archives[@]}" -gt 1 ]; then
@@ -37,6 +38,7 @@ jobs:
             rm "$archive"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            rm -f .tierly-build-trigger
             git add -A
             git commit -m "Apply TIERLY source update [skip ci]"
             git push origin HEAD:main
