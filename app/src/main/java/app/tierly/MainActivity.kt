@@ -504,6 +504,63 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
     }
     val content = rememberGraphicsLayer()
     val frosted = frostedUnder(content, origin)
+    val loose = b.items.any { it.tier < 0 } || sel != null
+            val tierRow: @Composable (Int) -> Unit = { n ->
+                val t = b.tiers.getOrNull(n) ?: Tier("?", 0xFF888888)
+                val color = Color(t.color)
+                key(n) {
+                    DisposableEffect(Unit) { onDispose { rows.remove(n) } }
+                    val k by animateFloatAsState(if (hot == n) 1.025f else 1f, spring(.72f, 220f), label = "row")
+                    val shine = if (hot == n) Modifier.glow(color.copy(alpha = .5f), 24.dp, 24.dp, 0.dp) else Modifier
+                    val edge = if (hot == n) Modifier.border(2.dp, color, RoundedCornerShape(24.dp)) else Modifier
+                    Box(Modifier.fillMaxWidth().rise(n + 1).graphicsLayer { scaleX = k; scaleY = k }.onGloballyPositioned { rows[n] = it.boundsInRoot() }
+                        .then(shine).glass(24, color).then(edge).tap { sel?.let { move(it, n) } }.animateContentSize(spring(.88f, 160f)).padding(5.dp)) {
+                        Cells(n < 0) {
+                            b.items.filter { it.tier == n }.forEach { item ->
+                                key(item.id, moves) {
+                                    val chosen = if (sel == item.id) Modifier.glow(Accent.copy(alpha = .55f), 13.dp, 14.dp, 6.dp).border(3.dp, Accent, RoundedCornerShape(13.dp)) else Modifier
+                                    Thumb(item.path, 46, 60, Modifier
+                                        .onGloballyPositioned { spots[item.id] = it.boundsInRoot() }
+                                        .flip(item.id, memory, scroll, n >= 0)
+                                        .graphicsLayer {
+                                            alpha = if (drag == item.id) .25f else 1f
+                                            translationY = if (sel == item.id) -4.dp.toPx() else 0f
+                                        }
+                                        .then(chosen)
+                                        .pointerInput(item.id, guard, sel == item.id) {
+                                            if (guard && sel != item.id) return@pointerInput
+                                            if (n < 0) {
+                                                detectVerticalDragGestures(
+                                                    onDragStart = { finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it; pos = finger; angle = 0f; drag = item.id; buzz(1) },
+                                                    onDragEnd = { release() }, onDragCancel = { drag = null; hot = null }
+                                                ) { pointer, _ -> finger += pointer.positionChange(); pointer.consume() }
+                                                return@pointerInput
+                                            }
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it
+                                                    pos = finger
+                                                    angle = 0f
+                                                    drag = item.id
+                                                    buzz(1)
+                                                },
+                                                onDragEnd = { release() },
+                                                onDragCancel = { drag = null; hot = null }
+                                            ) { change, amount -> change.consume(); finger += amount }
+                                        }
+                                        .combinedClickable(remember { MutableInteractionSource() }, null,
+                                            onLongClick = { if (drag == null) { buzz(1); view(item) } },
+                                            onClick = { buzz(0); sel = if (sel == item.id) null else item.id }),
+                                        mark = item.note.isNotEmpty())
+                                }
+                            }
+                        }
+                        Box(Modifier.matchParentSize()) {
+                            Tag(t, Modifier.width(48.dp).fillMaxHeight().then(if (n >= 0) Modifier.tap { sel?.let { move(it, n) } ?: rename(n) } else Modifier))
+                        }
+                    }
+                }
+            }
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot(); height = it.size.height }) {
         Column(Modifier.fillMaxSize().then(if (search) Modifier.blur(20.dp) else Modifier).drawWithContent {
             content.record { this@drawWithContent.drawContent() }
