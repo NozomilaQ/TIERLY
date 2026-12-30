@@ -63,12 +63,18 @@ fun backup(c: Context, uri: Uri, l: List<Board>): Boolean = runCatching {
 }.isSuccess
 fun restore(c: Context, uri: Uri): List<Board>? = runCatching {
     val text = c.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
-    fromJson(c, JSONObject(text).getJSONArray("boards"))
+    val boards = JSONObject(text).getJSONArray("boards")
+    // A file from someone else must never point at paths on this phone: only embedded pictures count.
+    for (n in 0 until boards.length()) {
+        val items = boards.getJSONObject(n).getJSONArray("items")
+        for (k in 0 until items.length()) items.getJSONObject(k).remove("path")
+    }
+    fromJson(c, boards)
 }.getOrNull()
 
 fun importImage(c: Context, u: Uri): Item? = runCatching {
     val bm = ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, u)) { d, info, _ ->
-        val k = minOf(1f, 320f / maxOf(info.size.width, info.size.height))
+        val k = minOf(1f, 640f / maxOf(info.size.width, info.size.height))
         d.setTargetSize(maxOf(1, (info.size.width * k).toInt()), maxOf(1, (info.size.height * k).toInt()))
         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }
@@ -82,8 +88,7 @@ fun importImage(c: Context, u: Uri): Item? = runCatching {
 }.getOrNull()
 
 fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, quality: Float, labels: Boolean): Bitmap {
-    val glass = style == 2
-    val dark = style != 0
+    val dark = style == 1
     val rows = b.tiers.indices.map { t -> b.items.filter { it.tier == t } }
     val longest = rows.maxOfOrNull { it.size } ?: 0
     val per = if (wide) maxOf(7, longest) else 7
@@ -102,11 +107,6 @@ fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, qua
         x.drawRect(0f, 0f, w, h, p)
     }
     p.shader = null
-    // Liquid glass: a vivid backdrop, a blurred copy of it, and lenses on top.
-    var liquid: Liquid? = null
-    if (glass) {
-        liquid = Liquid(x, w, h, q)
-    }
     p.typeface = c.resources.getFont(R.font.jakarta)
     fun text(s: String, tx: Float, ty: Float, size: Float, color: Int, weight: Int = 800, max: Float = w - 70f, center: Boolean = false) {
         p.color = color
@@ -128,8 +128,6 @@ fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, qua
         val col = tier.color.toInt()
         val rh = lines[t] * 139f + 14
         val r = RectF(24f, y, w - 24f, y + rh)
-        if (liquid != null) liquid.panel(r, 64f, col)
-        else {
         p.color = if (dark) 0x1C968CC8 else 0x99FFFFFF.toInt()
         x.drawRoundRect(r, 48f, 48f, p)
         p.color = -1
@@ -141,12 +139,10 @@ fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, qua
         p.color = if (dark) 0x30CDC4FF else -1
         x.drawRoundRect(r, 48f, 48f, p)
         p.style = Paint.Style.FILL
-        }
         p.color = col
         p.setShadowLayer(24f, 0f, 0f, col and 0xFFFFFF or 0x88000000.toInt())
         x.drawRoundRect(RectF(36f, y + 12, 152f, y + rh - 12), 36f, 36f, p)
         p.clearShadowLayer()
-        liquid?.gloss(RectF(36f, y + 12, 152f, y + rh - 12), 36f)
         text(tier.name, 94f, y + rh / 2 + 14, 40f, ink(tier.color).toInt(), max = 100f, center = true)
         items.forEachIndexed item@{ n, item ->
             val bm = BitmapFactory.decodeFile(item.path) ?: return@item
@@ -166,7 +162,6 @@ fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, qua
                 text(item.name, left + 6, dst.bottom - 7, 16f, -1, 500, 84f)
             }
             x.restore()
-            liquid?.gloss(dst, 26f)
         }
         y += rh + 14
     }
@@ -184,90 +179,21 @@ fun savePicture(c: Context, out: Bitmap, jpeg: Boolean): Uri? {
     return uri
 }
 
-private class Liquid(val x: Canvas, val w: Float, val h: Float, q: Float) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val sharp: Bitmap
-    private val soft: Bitmap
-    private val scale = minOf(q, .5f)
-
-    init {
-        sharp = Bitmap.createBitmap(maxOf(1, (w * scale).toInt()), maxOf(1, (h * scale).toInt()), Bitmap.Config.ARGB_8888)
-        val b = Canvas(sharp)
-        b.scale(scale, scale)
-        p.shader = LinearGradient(0f, 0f, w, h, intArrayOf(0xFF1B0B4B.toInt(), 0xFF3B1470.toInt(), 0xFF06364D.toInt()), null, Shader.TileMode.CLAMP)
-        b.drawRect(0f, 0f, w, h, p)
-        // Bright drops of colour, so that the glass has something to bend.
-        val colors = intArrayOf(0xFF5D9E, 0xA08FFF, 0x22D3EE, 0xFFC447, 0x35E0A1, 0x4F7BFF)
-        val count = maxOf(9, (h / 130).toInt())
-        for (n in 0 until count) {
-            val cx = w * ((n * 0.618f) % 1f)
-            val cy = h * ((n + .5f) / count)
-            val radius = 150f + (n * 67) % 170
-            val col = colors[n % colors.size]
-            p.shader = RadialGradient(cx, cy, radius, intArrayOf(col or (0xF0 shl 24), col or (0xC0 shl 24), col), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
-            b.drawCircle(cx, cy, radius, p)
-        }
-        var small = sharp
-        repeat(4) { small = Bitmap.createScaledBitmap(small, maxOf(1, small.width / 2), maxOf(1, small.height / 2), true) }
-        repeat(3) { small = Bitmap.createScaledBitmap(small, small.width * 2, small.height * 2, true) }
-        soft = small
-        p.shader = null
-        p.color = -1
-        x.drawBitmap(sharp, null, RectF(0f, 0f, w, h), p)
+fun saveToDownloads(c: Context, name: String, list: List<Board>): Uri? = runCatching {
+    val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, name)
+        put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+        put(MediaStore.Downloads.RELATIVE_PATH, "Download/Tierly")
     }
+    val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+    check(backup(c, uri, list))
+    uri
+}.getOrNull()
 
-    // The backdrop seen through glass: magnified around the middle of the shape.
-    private fun lens(source: Bitmap, r: RectF, zoom: Float) = BitmapShader(source, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
-        setLocalMatrix(Matrix().apply {
-            setScale(w / source.width, h / source.height)
-            postScale(zoom, zoom, r.centerX(), r.centerY())
-        })
-    }
-
-    fun panel(r: RectF, radius: Float, tint: Int) {
-        val shape = Path().apply { addRoundRect(r, radius, radius, Path.Direction.CW) }
-        p.shader = null
-        p.color = 0xFF000000.toInt()
-        p.setShadowLayer(34f, 0f, 16f, 0x80000000.toInt())
-        x.drawPath(shape, p)
-        p.clearShadowLayer()
-        x.save()
-        x.clipPath(shape)
-        p.color = -1
-        p.shader = lens(soft, r, 1.12f)
-        x.drawRect(r, p)
-        p.shader = null
-        p.color = tint and 0xFFFFFF or 0x2E000000
-        x.drawRect(r, p)
-        // Refracting edge: a thick rim that shows the sharp backdrop much enlarged.
-        p.style = Paint.Style.STROKE
-        p.color = -1
-        p.strokeWidth = 34f
-        p.shader = lens(sharp, r, 1.35f)
-        p.maskFilter = BlurMaskFilter(7f, BlurMaskFilter.Blur.NORMAL)
-        x.drawRoundRect(r, radius, radius, p)
-        p.maskFilter = null
-        p.style = Paint.Style.FILL
-        x.restore()
-        gloss(r, radius)
-    }
-
-    // Light on the surface: bright rim, inner reflection and a wet highlight.
-    fun gloss(r: RectF, radius: Float) {
-        p.style = Paint.Style.STROKE
-        p.color = -1
-        p.shader = LinearGradient(r.left, r.top, r.left + minOf(r.width(), 420f), r.bottom,
-            intArrayOf(0xF2FFFFFF.toInt(), 0x26FFFFFF, 0x14FFFFFF, 0xB3FFFFFF.toInt()), floatArrayOf(0f, .3f, .7f, 1f), Shader.TileMode.MIRROR)
-        p.strokeWidth = 3f
-        x.drawRoundRect(r, radius, radius, p)
-        p.strokeWidth = 6f
-        p.maskFilter = BlurMaskFilter(5f, BlurMaskFilter.Blur.NORMAL)
-        x.drawRoundRect(RectF(r).apply { inset(7f, 7f) }, radius - 7, radius - 7, p)
-        p.maskFilter = null
-        p.style = Paint.Style.FILL
-        p.shader = LinearGradient(0f, r.top, 0f, r.top + r.height() * .45f, 0x55FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
-        val cap = RectF(r.left + radius * .45f, r.top + 5, r.right - radius * .45f, r.top + minOf(r.height() * .36f, 44f))
-        x.drawRoundRect(cap, cap.height() / 2, cap.height() / 2, p)
-        p.shader = null
-    }
+/** The five best pictures as a board of places 1 to 5, so the usual export can draw it. */
+fun topFive(b: Board, title: String): Board {
+    val best = b.items.filter { it.tier >= 0 }.sortedBy { it.tier }.take(5)
+    if (best.isEmpty()) return b
+    return b.copy(name = "$title · ${b.name}", tiers = best.mapIndexed { i, it -> Tier("${i + 1}", b.tiers[it.tier].color) },
+        items = best.mapIndexed { i, it -> it.copy(tier = i) })
 }

@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +65,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 var ru by mutableStateOf(false)
+var incoming by mutableStateOf<android.net.Uri?>(null)   // a shared board waiting to be added
 var clock by mutableStateOf(0f)             // one clock for the background and the title
 val tierRects = mutableMapOf<Int, Rect>()
 val cardRects = mutableMapOf<String, Rect>()
@@ -128,14 +131,14 @@ fun Modifier.tap(onClick: () -> Unit): Modifier = clickable(remember { MutableIn
 fun Modifier.press(onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
     val down by src.collectIsPressedAsState()
-    val k by animateFloatAsState(if (down) .94f else 1f, spring(.45f, 600f), label = "press")
+    val k by animateFloatAsState(if (down) .94f else 1f, spring(.65f, 320f), label = "press")
     return graphicsLayer { scaleX = k; scaleY = k }.clickable(src, null) { buzz(0); onClick() }
 }
 
 @Composable
 fun Modifier.rise(i: Int, from: Int = 18): Modifier {
     val a = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(40L * minOf(i, 4)); a.animateTo(1f, tween(450, easing = Ease)) }
+    LaunchedEffect(Unit) { delay(55L * minOf(i, 4)); a.animateTo(1f, tween(700, easing = Ease)) }
     return graphicsLayer { alpha = a.value.coerceIn(0f, 1f); translationY = (1 - a.value) * from.dp.toPx() }
 }
 
@@ -238,7 +241,7 @@ fun Page(content: @Composable ColumnScope.() -> Unit) = Column(
 fun Sheet(title: String, onClose: () -> Unit, cancel: Boolean = true, ok: String? = null, onOk: () -> Unit = {}, body: @Composable ColumnScope.() -> Unit) = Dialog(onClose) {
     val s = LocalSkin.current
     val a = remember { Animatable(.8f) }
-    LaunchedEffect(Unit) { a.animateTo(1f, spring(.5f, 400f)) }
+    LaunchedEffect(Unit) { a.animateTo(1f, spring(.75f, 230f)) }
     Column(Modifier.graphicsLayer { scaleX = a.value; scaleY = a.value }.clip(RoundedCornerShape(36.dp)).background(s.solid.copy(alpha = .97f))
         .border(1.dp, s.line, RoundedCornerShape(36.dp)).verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp)) {
         Txt(title, 22, 800)
@@ -284,7 +287,7 @@ fun Line(label: String, value: String = "", toggle: Boolean? = null, onClick: ()
             Icon("M9 5l7 7-7 7", 3f, mut, 18)
         } else {
             val track by animateColorAsState(if (toggle) Accent else Color(0xFF4A4858), label = "track")
-            val x by animateDpAsState(if (toggle) 20.dp else 0.dp, spring(.5f, 500f), label = "knob")
+            val x by animateDpAsState(if (toggle) 20.dp else 0.dp, spring(.7f, 280f), label = "knob")
             Box(Modifier.size(50.dp, 30.dp).clip(CircleShape).background(track).padding(3.dp)) {
                 Box(Modifier.offset(x = x).size(24.dp).clip(CircleShape).background(Color.White))
             }
@@ -323,7 +326,7 @@ fun BoardCard(b: Board, i: Int, max: Int, toggle: () -> Unit, open: (Float) -> U
     }
     Box(Modifier.fillMaxWidth().onGloballyPositioned { centre = it.boundsInRoot().center.y; cardRects[b.id] = it.boundsInRoot() }.rise(i + 2).glass(40).tap(toggle).padding(12.dp)) {
         AnimatedContent(b.closed, transitionSpec = {
-            (fadeIn(tween(420, 90)) + scaleIn(tween(420, 90), .96f)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) { _, _ -> spring(.75f, 300f) }
+            (fadeIn(tween(420, 90)) + scaleIn(tween(420, 90), .96f)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) { _, _ -> spring(.88f, 160f) }
         }, label = "card") { closed ->
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (!closed) {
@@ -365,20 +368,28 @@ fun Modifier.flip(id: String, memory: MutableMap<String, Offset>, scroll: Scroll
     val off = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val born = remember { Animatable(if (id in memory) 1f else .3f) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { born.animateTo(1f, spring(.5f, 300f)) }
+    LaunchedEffect(Unit) { born.animateTo(1f, spring(.7f, 180f)) }
     return onGloballyPositioned {
         val p = it.positionInRoot() + Offset(0f, scroll.value.toFloat())
         val old = memory.put(id, p)
         if (old != null && (old - p).getDistance() > 2f) scope.launch {
             off.snapTo(old - p)
-            off.animateTo(Offset.Zero, spring(.65f, 300f))
+            off.animateTo(Offset.Zero, spring(.8f, 170f))
         }
     }.offset { off.value.round() }.graphicsLayer { scaleX = born.value; scaleY = born.value }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> Unit, share: () -> Unit, rename: (Int) -> Unit, edit: () -> Unit, skipped: () -> Unit,
+fun Cells(tray: Boolean, content: @Composable () -> Unit) {
+    val base = Modifier.fillMaxWidth().padding(start = 54.dp).heightIn(min = 60.dp)
+    if (tray) Row(base.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) { content() }
+    else FlowRow(base, Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) { content() }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> Unit, share: () -> Unit, rename: (Int) -> Unit, edit: () -> Unit, skipped: () -> Unit, duel: () -> Unit,
     guard: Boolean, ask: (@Composable () -> Unit) -> Unit, close: () -> Unit) {
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -405,6 +416,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
             if (added.size < uris.size) skipped()
         }
     }
+    fun rowAt(p: Offset): Int? = if (rows[-1]?.contains(p) == true) -1 else rows.entries.find { it.value.contains(p) }?.key
     fun move(id: String, tier: Int) {
         val item = latest.items.find { it.id == id } ?: return
         sel = null
@@ -420,7 +432,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         val item = latest.items.find { it.id == id } ?: return
         memory[id] = Offset(pos.x - 26 * dp, pos.y - 14 * dp + scroll.value)
         moves++
-        val row = rows.entries.find { it.value.contains(finger) }?.key ?: return
+        val row = rowAt(finger) ?: return
         if (spots[id]?.inflate(4 * dp)?.contains(finger) == true) return
         val from = latest.items.indexOf(item)
         val rest = latest.items - item
@@ -438,12 +450,12 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         while (true) {
             withFrameNanos { }
             if (drag == null) break       // no highlight after the finger is up
-            v = (v + (finger - pos) * .2f) * .66f
+            v = (v + (finger - pos) * .16f) * .7f
             pos += v
             va = (va + ((-v.x / dp * 2.4f).coerceIn(-55f, 55f) - angle) * .09f) * .9f
             angle += va
             if (finger.y - origin.y < 90 * dp) scroll.scrollBy(-10 * dp) else if (finger.y - origin.y > height - 120 * dp) scroll.scrollBy(10 * dp)
-            val over = rows.entries.find { it.value.contains(finger) }?.key
+            val over = rowAt(finger)
             if (over != hot) { hot = over; if (over != null) buzz(0) }
         }
     }
@@ -460,29 +472,18 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
             drawRect(fill)
         }
     }
-    Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot(); height = it.size.height }) {
-        Column(Modifier.fillMaxSize().drawWithContent {
-            content.record { this@drawWithContent.drawContent() }
-            drawLayer(content)
-        }.verticalScroll(scroll).statusBarsPadding().padding(12.dp, 24.dp), Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Pill(Modifier.size(48.dp), onClick = back) { BackIcon() }
-                Pill(onClick = share) { Txt(tr("Share", "Поделиться"), 15, 700, modifier = Modifier.padding(horizontal = 20.dp)) }
-            }
-            Txt(b.name, 38, 800, modifier = Modifier.padding(6.dp, 12.dp, 6.dp, 0.dp))
-            Txt(meta(b), 12, color = LocalSkin.current.mut, modifier = Modifier.padding(horizontal = 6.dp))
-            val loose = b.items.any { it.tier < 0 } || sel != null
-            (b.tiers.indices.toList() + if (loose) listOf(-1) else emptyList()).forEach { n ->
+    val loose = b.items.any { it.tier < 0 } || sel != null
+            val tierRow: @Composable (Int) -> Unit = { n ->
                 val t = b.tiers.getOrNull(n) ?: Tier("?", 0xFF888888)
                 val color = Color(t.color)
                 key(n) {
                     DisposableEffect(Unit) { onDispose { rows.remove(n) } }
-                    val k by animateFloatAsState(if (hot == n) 1.025f else 1f, spring(.4f, 500f), label = "row")
+                    val k by animateFloatAsState(if (hot == n) 1.025f else 1f, spring(.72f, 220f), label = "row")
                     val shine = if (hot == n) Modifier.glow(color.copy(alpha = .5f), 24.dp, 24.dp, 0.dp) else Modifier
                     val edge = if (hot == n) Modifier.border(2.dp, color, RoundedCornerShape(24.dp)) else Modifier
                     Box(Modifier.fillMaxWidth().rise(n + 1).graphicsLayer { scaleX = k; scaleY = k }.onGloballyPositioned { rows[n] = it.boundsInRoot() }
-                        .then(shine).glass(24, color).then(edge).tap { sel?.let { move(it, n) } }.animateContentSize(spring(.75f, 300f)).padding(5.dp)) {
-                        FlowRow(Modifier.fillMaxWidth().padding(start = 54.dp).heightIn(min = 60.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+                        .then(shine).glass(24, color).then(edge).tap { sel?.let { move(it, n) } }.animateContentSize(spring(.88f, 160f)).padding(5.dp)) {
+                        Cells(n < 0) {
                             b.items.filter { it.tier == n }.forEach { item ->
                                 key(item.id, moves) {
                                     val chosen = if (sel == item.id) Modifier.glow(Accent.copy(alpha = .55f), 13.dp, 14.dp, 6.dp).border(3.dp, Accent, RoundedCornerShape(13.dp)) else Modifier
@@ -496,6 +497,14 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                                         .then(chosen)
                                         .pointerInput(item.id, guard, sel == item.id) {
                                             if (guard && sel != item.id) return@pointerInput
+                                            if (n < 0) {
+                                                // Sideways scrolls the tray, pulling up takes the picture.
+                                                detectVerticalDragGestures(
+                                                    onDragStart = { finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it; pos = finger; angle = 0f; drag = item.id; buzz(1) },
+                                                    onDragEnd = { release() }, onDragCancel = { drag = null; hot = null }
+                                                ) { c, _ -> finger += c.positionChange(); c.consume() }
+                                                return@pointerInput
+                                            }
                                             detectDragGestures(
                                                 onDragStart = {
                                                     finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it
@@ -519,7 +528,25 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                     }
                 }
             }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot(); height = it.size.height }) {
+        Column(Modifier.fillMaxSize().drawWithContent {
+            content.record { this@drawWithContent.drawContent() }
+            drawLayer(content)
+        }.verticalScroll(scroll).statusBarsPadding().padding(12.dp, 24.dp), Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Pill(Modifier.size(48.dp), onClick = back) { BackIcon() }
+                Pill(onClick = share) { Txt(tr("Share", "Поделиться"), 15, 700, modifier = Modifier.padding(horizontal = 20.dp)) }
+            }
+            Txt(b.name, 38, 800, modifier = Modifier.padding(6.dp, 12.dp, 6.dp, 0.dp))
+            Txt(meta(b), 12, color = LocalSkin.current.mut, modifier = Modifier.padding(horizontal = 6.dp))
+            b.tiers.indices.forEach { tierRow(it) }
+            if (loose) Spacer(Modifier.height(130.dp))
             Spacer(Modifier.height(130.dp))
+        }
+        if (loose) Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 0.dp, 12.dp, 98.dp)
+            .glass(30, LocalSkin.current.solid).background(LocalSkin.current.solid.copy(alpha = .85f)).padding(6.dp)) {
+            if (b.items.any { it.tier < 0 }) Txt(tr("Duel: rank by choosing  ›", "Дуэль: расставить выбором  ›"), 13, 800, Accent, Modifier.tap(duel).padding(8.dp))
+            tierRow(-1)
         }
         Bar(frosted) {
             Pill(onClick = {
@@ -530,7 +557,6 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                     sel = null
                     moves++
                     change(latest.copy(items = latest.items - doomed))
-                    java.io.File(doomed.path).delete()
                 }
             }) {
                 Txt(if (sel != null) tr("Remove", "Удалить") else tr("Edit tiers", "Тиры"), modifier = Modifier.padding(horizontal = 22.dp))
@@ -589,7 +615,7 @@ fun TierEditor(b: Board, close: () -> Unit, done: (Board, List<Int>) -> Unit) {
                 key(old) {
                     Column(Modifier.fillMaxWidth().zIndex(if (dragged == old) 1f else 0f)
                         .graphicsLayer { translationY = if (dragged == old) shift else 0f }
-                        .onSizeChanged { heights[old] = it.height }.glass(22).animateContentSize(spring(.75f, 400f)).padding(8.dp)) {
+                        .onSizeChanged { heights[old] = it.height }.glass(22).animateContentSize(spring(.85f, 220f)).padding(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(32.dp, 44.dp).pointerInput(old) {
                                 detectDragGestures(onDragStart = { dragged = old; shift = 0f; picking = null; buzz(1) },
@@ -635,7 +661,7 @@ fun Splash(done: () -> Unit) {
     LaunchedEffect(Unit) {
         tray.animateTo(1f, tween(420, easing = Ease))
         launch { delay(260); buzz(1); word.animateTo(1f, tween(420, easing = Ease)) }
-        fall.animateTo(1f, spring(.45f, 190f))
+        fall.animateTo(1f, spring(.55f, 130f))
         delay(150)
         out.animateTo(1f, tween(420, easing = Ease))
         done()
@@ -670,7 +696,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) receive(intent)
         setContent { App() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun receive(intent: Intent) {
+        val uri = if (intent.action == Intent.ACTION_SEND) intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM) else intent.data
+        if (uri?.scheme == "content") incoming = uri
     }
 }
 
@@ -705,11 +743,26 @@ fun App() {
     var splash by rememberSaveable { mutableStateOf(true) }
     var originY by remember { mutableStateOf(.5f) }
     var dialog by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
-    fun commit(l: List<Board>) { boards = l; save(c, l) }
+    var undo by remember { mutableStateOf<List<Board>?>(null) }
+    var duel by rememberSaveable { mutableStateOf<String?>(null) }
+    fun size(l: List<Board>) = l.size + l.sumOf { it.items.size + it.tiers.size }
+    fun commit(l: List<Board>) {
+        undo = if (size(l) < size(boards)) boards else null
+        boards = l
+        save(c, l)
+    }
+    LaunchedEffect(undo) { if (undo != null) { delay(7000); undo = null } }
+    LaunchedEffect(Unit) {
+        val used = boards.flatMap { it.items }.map { it.path }.toSet()
+        // Only when the boards were really read, so a failed load never removes pictures.
+        if (used.isNotEmpty()) withContext(Dispatchers.IO) {
+            c.filesDir.listFiles()?.filter { it.name.endsWith(".img") && it.path !in used }?.forEach { it.delete() }
+        }
+    }
     fun change(b: Board) = commit(boards.map { if (it.id == b.id) b else it })
     fun close() { dialog = null }
     fun info(title: String, text: String) { dialog = { Sheet(title, ::close, cancel = false) { Txt(text) } } }
-    BackHandler(settings || openId != null) { if (settings) settings = false else openId = null }
+    BackHandler(settings || openId != null) { if (duel != null) duel = null else if (settings) settings = false else openId = null }
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -717,6 +770,7 @@ fun App() {
             if (!ok) info(tr("File not saved", "Файл не сохранён"), tr("The backup could not be written.", "Не удалось записать копию."))
         }
     }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) incoming = uri }
     val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val restored = withContext(Dispatchers.IO) { restore(c, uri) }
@@ -727,6 +781,42 @@ fun App() {
                         Txt(tr("Current boards will be overwritten by the backup.", "Текущие доски заменятся копией."))
                     }
                 }
+            }
+        }
+    }
+
+    var auto by remember { mutableStateOf(prefs.getBoolean("auto", true)) }
+    LaunchedEffect(auto) {
+        val now = System.currentTimeMillis()
+        if (auto && boards.isNotEmpty() && now - prefs.getLong("autoAt", 0) > 3 * 86_400_000L) {
+            val made = withContext(Dispatchers.IO) { saveToDownloads(c, "tierly-auto-$now.tierly", boards) }
+            if (made != null) {
+                // Remove the previous copy only after the new one is written.
+                prefs.getString("autoUri", null)?.let { old -> runCatching { c.contentResolver.delete(android.net.Uri.parse(old), null, null) } }
+                prefs.edit().putLong("autoAt", now).putString("autoUri", made.toString()).apply()
+            }
+        }
+    }
+    LaunchedEffect(incoming) {
+        val uri = incoming ?: return@LaunchedEffect
+        val found = withContext(Dispatchers.IO) { restore(c, uri) }
+        incoming = null
+        if (found.isNullOrEmpty()) info(tr("Could not open", "Не удалось открыть"), tr("This is not a TIERLY board.", "Это не доска TIERLY."))
+        else dialog = {
+            Sheet(tr("Add this board?", "Добавить доску?"), ::close, ok = tr("Add", "Добавить"), onOk = {
+                commit(boards + found.map { it.copy(id = uid()) })
+            }) { Txt(found.joinToString("\n") { it.name + " · " + it.items.size }) }
+        }
+    }
+    fun shareBoard(b: Board) {
+        scope.launch {
+            val safe = b.name.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "board" }
+            val uri = withContext(Dispatchers.IO) { saveToDownloads(c, "$safe.tierly", listOf(b)) }
+            if (uri == null) info(tr("File not saved", "Файл не сохранён"), tr("Could not create the file.", "Не удалось создать файл."))
+            else {
+                val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                intent.clipData = ClipData.newRawUri("", uri)
+                c.startActivity(Intent.createChooser(intent, null))
             }
         }
     }
@@ -746,23 +836,24 @@ fun App() {
     fun menu(b: Board) {
         dialog = {
             var name by remember { mutableStateOf(b.name) }
-            var delete by remember { mutableStateOf(false) }
-            Sheet(b.name, ::close, onOk = {
-                if (delete) {
-                    crumble(cardRects[b.id], null, b.tiers.map { Color(it.color) }, 14, 8)
-                    b.items.forEach { java.io.File(it.path).delete() }
-                    commit(boards.filter { it.id != b.id })
-                } else change(b.copy(name = name.ifBlank { b.name }))
-            }) {
+            var sure by remember { mutableStateOf(false) }
+            Sheet(b.name, ::close, onOk = { change(b.copy(name = name.ifBlank { b.name })) }) {
                 Input(name, { name = it.take(60) }, tr("Board name", "Название доски"))
-                Check(tr("Delete board", "Удалить доску"), delete) { delete = it }
+                Pill(Modifier.fillMaxWidth(), onClick = { close(); shareBoard(b) }) { Txt(tr("Share board", "Поделиться доской"), 16, 800) }
+                Pill(Modifier.fillMaxWidth(), onClick = {
+                    if (!sure) { sure = true } else {
+                        crumble(cardRects[b.id], null, b.tiers.map { Color(it.color) }, 14, 8)
+                        commit(boards.filter { it.id != b.id })
+                        close()
+                    }
+                }) { Txt(if (sure) tr("Tap again to delete", "Нажмите ещё раз") else tr("Delete board", "Удалить доску"), 16, 800, Color(0xFFFF6B5A)) }
             }
         }
     }
-    fun send(b: Board, style: Int, wide: Boolean, jpeg: Boolean, labels: Boolean) {
+    fun send(b: Board, style: Int, wide: Boolean, jpeg: Boolean, labels: Boolean, top: Boolean) {
         scope.launch {
             val uri = withContext(Dispatchers.IO) {
-                runCatching { savePicture(c, drawBoard(c, b, style, meta(b, false), wide, if (low) .7f else 1f, labels), jpeg) }.getOrNull()
+                runCatching { savePicture(c, drawBoard(c, if (top) topFive(b, tr("Top 5", "Топ-5")) else b, style, meta(b, false), wide, if (low) .7f else 1f, labels), jpeg) }.getOrNull()
             }
             if (uri == null) info(tr("Image not saved", "Картинка не сохранена"), tr("Could not create the image.", "Не удалось создать картинку."))
             else {
@@ -779,16 +870,18 @@ fun App() {
             var wide by remember { mutableStateOf(false) }
             var jpeg by remember { mutableStateOf(false) }
             var labels by remember { mutableStateOf(true) }
-            val preview by produceState<ImageBitmap?>(null, style, wide, labels) {
-                value = withContext(Dispatchers.IO) { runCatching { drawBoard(c, b, style, meta(b, false), wide, .5f, labels).asImageBitmap() }.getOrNull() }
+            var top by remember { mutableStateOf(false) }
+            val preview by produceState<ImageBitmap?>(null, style, wide, labels, top) {
+                value = withContext(Dispatchers.IO) { runCatching { drawBoard(c, if (top) topFive(b, tr("Top 5", "Топ-5")) else b, style, meta(b, false), wide, .5f, labels).asImageBitmap() }.getOrNull() }
             }
-            Sheet(tr("Export", "Экспорт"), ::close, ok = tr("Save and share", "Сохранить и отправить"), onOk = { send(b, style, wide, jpeg, labels) }) {
+            Sheet(tr("Export", "Экспорт"), ::close, ok = tr("Save and share", "Сохранить и отправить"), onOk = { send(b, style, wide, jpeg, labels, top) }) {
                 Box(Modifier.fillMaxWidth().height(180.dp).animateContentSize(), Alignment.Center) {
                     preview?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 }
                 Choice(listOf(tr("No text", "Без подписей"), tr("With text", "С подписями")), if (labels) 1 else 0) { labels = it == 1 }
+                Choice(listOf(tr("Whole list", "Весь список"), tr("Top 5", "Топ-5")), if (top) 1 else 0) { top = it == 1 }
                 Choice(listOf("PNG", "JPEG"), if (jpeg) 1 else 0) { jpeg = it == 1 }
-                Choice(listOf(tr("Light", "Светлая"), tr("Dark", "Тёмная"), tr("Liquid glass", "Жидкое стекло")), style) { style = it }
+                Choice(listOf(tr("Light", "Светлая"), tr("Dark", "Тёмная")), style) { style = it }
                 Choice(listOf(tr("Vertical", "Вертикально"), tr("Horizontal", "Горизонтально")), if (wide) 1 else 0) { wide = it == 1 }
             }
         }
@@ -800,8 +893,8 @@ fun App() {
             val soft = if (dialog != null) 18.dp else 0.dp
             Box(Modifier.fillMaxSize().then(if (soft > 0.dp) Modifier.blur(soft) else Modifier)) {
             Haze()
-            AnimatedContent(if (settings) "settings" else openId ?: "home", transitionSpec = {
-                (fadeIn(tween(380)) + scaleIn(spring(.8f, 300f), .84f, TransformOrigin(.5f, originY))) togetherWith fadeOut(tween(160))
+            AnimatedContent(if (settings) "settings" else if (duel != null) "duel" else openId ?: "home", transitionSpec = {
+                (fadeIn(tween(520, easing = Ease)) + scaleIn(spring(.9f, 170f), .92f, TransformOrigin(.5f, originY))) togetherWith fadeOut(tween(160))
             }, label = "screen") { screen ->
                 val open = boards.find { it.id == screen }
                 Box(Modifier.fillMaxSize()) {
@@ -818,6 +911,8 @@ fun App() {
                             Line(tr("Touch protection", "Защита от касаний"), toggle = guard) { guard = !guard; put("guard", guard) }
                         }
                         Group(tr("Data", "Данные")) {
+                            Line(tr("Auto copy to Downloads", "Автокопия в «Загрузки»"), toggle = auto) { auto = !auto; put("auto", auto) }
+                            Line(tr("Add board from file", "Добавить доску из файла")) { importer.launch(arrayOf("*/*")) }
                             Line(tr("Back up boards", "Резервная копия")) { saver.launch("tierly-backup.json") }
                             Line(tr("Restore backup", "Восстановить копию")) { opener.launch(arrayOf("*/*")) }
                             Line(tr("Export quality", "Качество экспорта"), if (low) tr("Standard", "Обычное") else tr("High", "Высокое")) { low = !low; put("low", low) }
@@ -835,7 +930,8 @@ fun App() {
                                     "Доски и картинки хранятся только на этом устройстве. Tierly никуда их не отправляет. Поиск картинок использует Bing, и он получает ваш запрос."))
                             }
                         }
-                    } else if (open != null) BoardScreen(open, false, { openId = null }, ::change, { share(open) },
+                    } else if (screen == "duel") boards.find { it.id == duel }?.let { Duel(it, ::change) { duel = null } }
+                    else if (open != null) BoardScreen(open, false, { openId = null }, ::change, { share(open) },
                         rename = { n ->
                             dialog = {
                                 var name by remember { mutableStateOf(open.tiers[n].name) }
@@ -863,7 +959,7 @@ fun App() {
                             }
                         },
                         skipped = { info(tr("Some pictures were skipped", "Часть картинок пропущена"), tr("Some files could not be read.", "Некоторые файлы не удалось прочитать.")) },
-                        guard = guard, ask = { dialog = it }, close = ::close)
+                        guard = guard, ask = { dialog = it }, close = ::close, duel = { duel = open.id })
                     else {
                         Page {
                             Row(Modifier.padding(8.dp, 36.dp, 8.dp, 0.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Logo(); Title() }
@@ -888,6 +984,10 @@ fun App() {
             }
             }
             Debris()
+            AnimatedVisibility(undo != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp),
+                enter = fadeIn(tween(400)) + scaleIn(spring(.7f, 250f), .8f), exit = fadeOut(tween(400))) {
+                Pill(main = true, onClick = { undo?.let { commit(it) }; undo = null }) { Txt(tr("↶ Undo", "↶ Вернуть"), 15, 800, OnAccent, Modifier.padding(horizontal = 22.dp)) }
+            }
             dialog?.invoke()
             if (splash) Splash { splash = false }
         }

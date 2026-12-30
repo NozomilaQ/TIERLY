@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "app.tierly"
     compileSdk = 35
-    defaultConfig { applicationId = "app.tierly"; minSdk = 29; targetSdk = 35; versionCode = 4; versionName = "0.3.1" }
+    defaultConfig { applicationId = "app.tierly"; minSdk = 29; targetSdk = 35; versionCode = 6; versionName = "0.4.5" }
     // A fixed debug key, so that a new build installs over the old one.
     signingConfigs {
         getByName("debug") {
@@ -14,11 +14,21 @@ android {
             keyAlias = "androiddebugkey"; keyPassword = "android"
         }
     }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // The same key as every earlier build, so updates install over them.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")

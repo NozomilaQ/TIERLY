@@ -217,7 +217,8 @@ fun WebSearch(close: () -> Unit, add: (Item) -> Unit) = Dialog(close, DialogProp
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<Found>()) }
     var status by remember { mutableStateOf("") }
-    val added = remember { mutableStateListOf<String>() }
+    val added = remember { mutableStateListOf<Found>() }
+    var busy by remember { mutableStateOf(false) }
     fun go() {
         val wanted = query.trim()
         if (wanted.isEmpty()) return
@@ -230,7 +231,7 @@ fun WebSearch(close: () -> Unit, add: (Item) -> Unit) = Dialog(close, DialogProp
             status = when {
                 answer.isFailure -> tr("No connection to the search service", "Нет связи с поиском") + ": " + answer.exceptionOrNull()?.javaClass?.simpleName
                 results.isEmpty() -> tr("Nothing found", "Ничего не найдено")
-                else -> tr("Tap a picture to add it", "Нажмите на картинку, чтобы добавить")
+                else -> tr("Choose one or several pictures", "Выберите одну или несколько картинок")
             }
         }
     }
@@ -244,20 +245,23 @@ fun WebSearch(close: () -> Unit, add: (Item) -> Unit) = Dialog(close, DialogProp
         LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(results, key = { it.thumb }) { found ->
-                ResultCell(found, found.thumb in added) {
-                    if (found.thumb !in added) {
-                        added.add(found.thumb)
-                        val name = query.trim()
-                        scope.launch {
-                            val item = withContext(Dispatchers.IO) { fetch(c, found, name) }
-                            if (item != null) latest(item) else {
-                                added.remove(found.thumb)
-                                Toast.makeText(c, tr("Could not add", "Не удалось добавить"), Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                }
+                ResultCell(found, found in added) { if (!busy && !added.remove(found)) added.add(found) }
             }
         }
+        if (added.isNotEmpty()) Pill(Modifier.fillMaxWidth(), main = true, onClick = {
+            if (!busy) {
+                busy = true
+                val name = query.trim()
+                scope.launch {
+                    var failed = 0
+                    for (found in added.toList()) {
+                        val item = withContext(Dispatchers.IO) { fetch(c, found, name) }
+                        if (item != null) latest(item) else failed++
+                    }
+                    if (failed > 0) Toast.makeText(c, tr("Not added: ", "Не добавлено: ") + failed, Toast.LENGTH_SHORT).show()
+                    close()
+                }
+            }
+        }) { Txt(if (busy) tr("Adding…", "Добавляю…") else tr("Add", "Добавить") + " · ${added.size}", 16, 800, OnAccent) }
     }
 }
