@@ -53,7 +53,7 @@ private fun fromJson(c: Context, a: JSONArray) = List(a.length()) { n ->
                 f.writeBytes(Base64.decode(i.getString("src").substringAfter(','), Base64.DEFAULT))
                 f.path
             }
-            Item(i.getString("id"), i.optString("name"), i.getInt("tier"), path, i.optString("note"))
+            Item(i.getString("id"), i.optString("name").takeIf { caption(it) } ?: "", i.getInt("tier"), path, i.optString("note"))
         }, b.optBoolean("closed"), b.optLong("date", System.currentTimeMillis()), b.optBoolean("pinned"))
 }
 
@@ -105,7 +105,7 @@ fun importImage(c: Context, u: Uri): Item? = runCatching {
     c.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) name = it.getString(0).orEmpty().substringBeforeLast('.')
     }
-    Item(uid(), name, -1, f.path)
+    Item(uid(), if (caption(name)) name else "", -1, f.path)
 }.getOrNull()
 
 fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, quality: Float, labels: Boolean): Bitmap {
@@ -317,4 +317,16 @@ fun drawTop(c: Context, b: Board, dark: Boolean, labels: Boolean, wide: Boolean,
         x.drawText("${i + 1}", r.centerX(), r.bottom + size * .36f, p)
     }
     return out
+}
+
+/** Leaves out pictures the board already has (the same file contents). */
+fun unseen(existing: List<Item>, added: List<Item>): List<Item> {
+    val kept = existing.map { File(it.path) }.toMutableList()
+    return added.filter { item ->
+        val file = File(item.path)
+        val bytes = file.readBytes()
+        val twice = kept.any { it.length() == file.length() && it.readBytes().contentEquals(bytes) }
+        if (twice) file.delete() else kept.add(file)
+        !twice
+    }
 }

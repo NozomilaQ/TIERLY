@@ -69,6 +69,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 var ru by mutableStateOf(false)
+var loading by mutableStateOf(false)      // a template is downloading
 var incoming by mutableStateOf<android.net.Uri?>(null)   // a shared board waiting to be added
 var clock by mutableStateOf(0f)             // one clock for the background and the title
 val tierRects = mutableMapOf<Int, Rect>()
@@ -99,6 +100,9 @@ class Skin(val dark: Boolean) {
     val line = if (dark) Color(0x26CDC4FF) else Color(0xE6FFFFFF)
     val hi = if (dark) Color(0x24FFFFFF) else Color.White
     val shadow = if (dark) Color(0x73000000) else Color(0x295A5096)
+    val pane = if (dark) Color(0xB81C1B24) else Color(0xC2FFFFFF)       // panels over blurred content
+    val rim = Brush.verticalGradient(if (dark) listOf(Color(0x52FFFFFF), Color(0x0DFFFFFF), Color(0x0DFFFFFF), Color(0x38FFFFFF))
+        else listOf(Color.White, Color(0x66FFFFFF), Color(0x66FFFFFF), Color.White))
 }
 val LocalSkin = staticCompositionLocalOf { Skin(true) }
 
@@ -124,8 +128,8 @@ fun Modifier.glass(r: Int, tint: Color? = null): Modifier {
     val s = LocalSkin.current
     val shape = RoundedCornerShape(r.dp)
     val brush = if (tint != null) Brush.linearGradient(listOf(tint.copy(alpha = .24f).compositeOver(s.glass), tint.copy(alpha = .07f).compositeOver(s.glass)))
-    else Brush.linearGradient(listOf(s.hi.copy(alpha = s.hi.alpha * .6f), s.glass, s.glass))
-    return glow(s.shadow, r.dp).clip(shape).background(brush).border(1.dp, Brush.verticalGradient(listOf(s.hi, s.line)), shape)
+    else Brush.verticalGradient(listOf(s.pane.copy(alpha = .46f), s.pane.copy(alpha = .34f)))
+    return glow(s.shadow, r.dp).clip(shape).background(brush).border(1.dp, s.rim, shape)
 }
 
 @Composable
@@ -233,14 +237,14 @@ fun Pill(modifier: Modifier = Modifier, main: Boolean = false, onClick: () -> Un
 
 /** Blurs whatever was recorded into [content] behind a bar. */
 @Composable
-fun frostedUnder(content: androidx.compose.ui.graphics.layer.GraphicsLayer, origin: Offset): Modifier {
+fun frostedUnder(content: androidx.compose.ui.graphics.layer.GraphicsLayer, origin: Offset, corner: Dp = 36.dp): Modifier {
     val frost = rememberGraphicsLayer()
     var at by remember { mutableStateOf(Offset.Zero) }
-    val fill = LocalSkin.current.solid.copy(alpha = .55f)
+    val fill = LocalSkin.current.pane
     return Modifier.onGloballyPositioned { at = it.positionInRoot() }.drawBehind {
-        val shape = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(36.dp.toPx()))) }
+        val shape = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(corner.toPx()))) }
         frost.record { translate(origin.x - at.x, origin.y - at.y) { drawLayer(content) } }
-        frost.renderEffect = BlurEffect(22.dp.toPx(), 22.dp.toPx(), TileMode.Clamp)
+        frost.renderEffect = BlurEffect(11.dp.toPx(), 11.dp.toPx(), TileMode.Clamp)
         clipPath(shape) {
             drawLayer(frost)
             drawRect(fill)
@@ -251,7 +255,7 @@ fun frostedUnder(content: androidx.compose.ui.graphics.layer.GraphicsLayer, orig
 @Composable
 fun BoxScope.Bar(under: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(
     Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 16.dp).widthIn(max = 616.dp).fillMaxWidth()
-        .rise(0, 100).then(under).glass(36).padding(8.dp), Arrangement.spacedBy(8.dp), content = content)
+        .rise(0, 100).glow(LocalSkin.current.shadow, 36.dp).then(under).border(1.dp, LocalSkin.current.rim, RoundedCornerShape(36.dp)).padding(8.dp), Arrangement.spacedBy(8.dp), content = content)
 
 @Composable
 fun Page(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
@@ -259,16 +263,24 @@ fun Page(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> U
     Arrangement.spacedBy(8.dp), content = content)
 
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, cancel: Boolean = true, ok: String? = null, onOk: () -> Unit = {}, body: @Composable ColumnScope.() -> Unit) = Dialog(onClose) {
+fun Sheet(title: String, onClose: () -> Unit, cancel: Boolean = true, ok: String? = null, onOk: () -> Unit = {}, body: @Composable ColumnScope.() -> Unit) {
     val s = LocalSkin.current
-    val a = remember { Animatable(.8f) }
-    LaunchedEffect(Unit) { a.animateTo(1f, spring(.75f, 230f)) }
-    Column(Modifier.graphicsLayer { scaleX = a.value; scaleY = a.value }.clip(RoundedCornerShape(36.dp)).background(s.solid.copy(alpha = .97f))
-        .border(1.dp, s.line, RoundedCornerShape(36.dp)).verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp)) {
-        Txt(title, 22, 800)
-        body()
-        Pill(Modifier.fillMaxWidth(), main = true, onClick = { onOk(); onClose() }) { Txt(ok ?: tr("OK", "ОК"), 16, 800, OnAccent) }
-        if (cancel) Pill(Modifier.fillMaxWidth(), onClick = onClose) { Txt(tr("Cancel", "Отмена")) }
+    val a = remember { Animatable(.86f) }
+    LaunchedEffect(Unit) { a.animateTo(1f, spring(.7f, 280f)) }
+    BackHandler(onBack = onClose)
+    val shape = RoundedCornerShape(34.dp)
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (s.dark) .28f else .14f)).pointerInput(Unit) { detectTapGestures { onClose() } }
+        .statusBarsPadding().navigationBarsPadding().imePadding().padding(22.dp), Alignment.Center) {
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().graphicsLayer { scaleX = a.value; scaleY = a.value }.glow(s.shadow, 34.dp, 30.dp)
+            .clip(shape).background(s.pane).border(1.dp, s.rim, shape).pointerInput(Unit) { detectTapGestures { } }
+            .verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(12.dp)) {
+            Txt(title, 21, 800)
+            body()
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                if (cancel) Pill(Modifier.weight(1f), onClick = onClose) { Txt(tr("Cancel", "Отмена"), 14, modifier = Modifier.padding(horizontal = 8.dp)) }
+                Pill(Modifier.weight(1f), main = true, onClick = { onOk(); onClose() }) { Txt(ok ?: tr("OK", "ОК"), 14, 800, OnAccent, Modifier.padding(8.dp, 4.dp)) }
+            }
+        }
     }
 }
 
@@ -440,7 +452,9 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         scope.launch {
             val added = withContext(Dispatchers.IO) { uris.mapNotNull { importImage(c, it) } }
-            change(latest.copy(items = latest.items + added))
+            val fresh = withContext(Dispatchers.IO) { unseen(latest.items, added) }
+            change(latest.copy(items = latest.items + fresh))
+            if (fresh.size < added.size) Toast.makeText(c, tr("Duplicates skipped: ", "Повторы пропущены: ") + (added.size - fresh.size), Toast.LENGTH_SHORT).show()
             if (added.size < uris.size) skipped()
         }
     }
@@ -490,63 +504,6 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
     }
     val content = rememberGraphicsLayer()
     val frosted = frostedUnder(content, origin)
-    val loose = b.items.any { it.tier < 0 } || sel != null
-            val tierRow: @Composable (Int) -> Unit = { n ->
-                val t = b.tiers.getOrNull(n) ?: Tier("?", 0xFF888888)
-                val color = Color(t.color)
-                key(n) {
-                    DisposableEffect(Unit) { onDispose { rows.remove(n) } }
-                    val k by animateFloatAsState(if (hot == n) 1.025f else 1f, spring(.72f, 220f), label = "row")
-                    val shine = if (hot == n) Modifier.glow(color.copy(alpha = .5f), 24.dp, 24.dp, 0.dp) else Modifier
-                    val edge = if (hot == n) Modifier.border(2.dp, color, RoundedCornerShape(24.dp)) else Modifier
-                    Box(Modifier.fillMaxWidth().rise(n + 1).graphicsLayer { scaleX = k; scaleY = k }.onGloballyPositioned { rows[n] = it.boundsInRoot() }
-                        .then(shine).glass(24, color).then(edge).tap { sel?.let { move(it, n) } }.animateContentSize(spring(.88f, 160f)).padding(5.dp)) {
-                        Cells(n < 0) {
-                            b.items.filter { it.tier == n }.forEach { item ->
-                                key(item.id, moves) {
-                                    val chosen = if (sel == item.id) Modifier.glow(Accent.copy(alpha = .55f), 13.dp, 14.dp, 6.dp).border(3.dp, Accent, RoundedCornerShape(13.dp)) else Modifier
-                                    Thumb(item.path, 46, 60, Modifier
-                                        .onGloballyPositioned { spots[item.id] = it.boundsInRoot() }
-                                        .flip(item.id, memory, scroll, n >= 0)
-                                        .graphicsLayer {
-                                            alpha = if (drag == item.id) .25f else 1f
-                                            translationY = if (sel == item.id) -4.dp.toPx() else 0f
-                                        }
-                                        .then(chosen)
-                                        .pointerInput(item.id, guard, sel == item.id) {
-                                            if (guard && sel != item.id) return@pointerInput
-                                            if (n < 0) {
-                                                detectVerticalDragGestures(
-                                                    onDragStart = { finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it; pos = finger; angle = 0f; drag = item.id; buzz(1) },
-                                                    onDragEnd = { release() }, onDragCancel = { drag = null; hot = null }
-                                                ) { pointer, _ -> finger += pointer.positionChange(); pointer.consume() }
-                                                return@pointerInput
-                                            }
-                                            detectDragGestures(
-                                                onDragStart = {
-                                                    finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it
-                                                    pos = finger
-                                                    angle = 0f
-                                                    drag = item.id
-                                                    buzz(1)
-                                                },
-                                                onDragEnd = { release() },
-                                                onDragCancel = { drag = null; hot = null }
-                                            ) { change, amount -> change.consume(); finger += amount }
-                                        }
-                                        .combinedClickable(remember { MutableInteractionSource() }, null,
-                                            onLongClick = { if (drag == null) { buzz(1); view(item) } },
-                                            onClick = { buzz(0); sel = if (sel == item.id) null else item.id }),
-                                        mark = item.note.isNotEmpty())
-                                }
-                            }
-                        }
-                        Box(Modifier.matchParentSize()) {
-                            Tag(t, Modifier.width(48.dp).fillMaxHeight().then(if (n >= 0) Modifier.tap { sel?.let { move(it, n) } ?: rename(n) } else Modifier))
-                        }
-                    }
-                }
-            }
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot(); height = it.size.height }) {
         Column(Modifier.fillMaxSize().then(if (search) Modifier.blur(20.dp) else Modifier).drawWithContent {
             content.record { this@drawWithContent.drawContent() }
@@ -568,7 +525,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
             val away by animateFloatAsState(if (drag != null) 1f else 0f, spring(.85f, 220f), label = "tray")
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 0.dp, 12.dp, 98.dp)
                 .graphicsLayer { translationY = away * (tall - 44.dp.toPx()).coerceAtLeast(0f) }.onSizeChanged { tall = it.height }
-                .glass(30).background(LocalSkin.current.solid.copy(alpha = .92f)).animateContentSize(spring(.85f, 220f)).padding(6.dp)) {
+                .glow(LocalSkin.current.shadow, 30.dp).then(frostedUnder(content, origin, 30.dp)).border(1.dp, LocalSkin.current.rim, RoundedCornerShape(30.dp)).animateContentSize(spring(.85f, 220f)).padding(6.dp)) {
                 Row(Modifier.fillMaxWidth().pointerInput(Unit) { detectVerticalDragGestures { c, dy -> c.consume(); if (dy < -2) open = true else if (dy > 2) open = false } }
                     .tap { open = !open }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Txt((if (open) "▼  " else "▲  ") + tr("Unranked", "Без тира") + " · " + b.items.count { it.tier < 0 }, 13, 800, modifier = Modifier.weight(1f))
@@ -601,7 +558,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                 Txt(tr("+ Add items", "+ Добавить"), 16, 800, OnAccent)
             }
         }
-        if (search) WebSearch({ search = false }) { change(latest.copy(items = latest.items + it)) }
+        if (search) WebSearch({ search = false }) { change(latest.copy(items = latest.items + unseen(latest.items, listOf(it)))) }
         b.items.find { it.id == drag }?.let {
             Thumb(it.path, 52, 68, Modifier
                 .offset { IntOffset((pos.x - origin.x - 26 * dp).roundToInt(), (pos.y - origin.y - 14 * dp).roundToInt()) }
@@ -729,7 +686,7 @@ fun BottomSheet(title: String, onClose: () -> Unit, onOk: () -> Unit, body: @Com
     BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize().background(Color(0x88000000)).tap(onClose), Alignment.BottomCenter) {
         Column(Modifier.graphicsLayer { translationY = up.value * size.height }.fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)).background(skin.solid)
+            .clip(RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)).background(skin.pane).border(1.dp, skin.rim, RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp))
             .pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding().imePadding().padding(18.dp), Arrangement.spacedBy(10.dp)) {
             Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp).clip(CircleShape).background(skin.mut))
             Txt(title, 22, 800)
@@ -794,6 +751,7 @@ fun App() {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var tiermaker by remember { mutableStateOf<String?>(null) }
+    val links = LocalUriHandler.current
     var splash by rememberSaveable { mutableStateOf(true) }
     var originY by remember { mutableStateOf(.5f) }
     var dialog by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
@@ -968,7 +926,7 @@ fun App() {
     CompositionLocalProvider(LocalSkin provides skin) {
         BoxWithConstraints(Modifier.fillMaxSize().background(skin.bg)) {
             val max = ((minOf(maxWidth.value, 640f) - 120) / 34).toInt().coerceIn(3, 7)
-            val soft = if (dialog != null) 18.dp else 0.dp
+            val soft = if (dialog != null || loading) 16.dp else 0.dp
             Box(Modifier.fillMaxSize().then(if (soft > 0.dp) Modifier.blur(soft) else Modifier)) {
             Haze()
             AnimatedContent(if (settings) "settings" else if (duel != null) "duel" else openId ?: "home", transitionSpec = {
@@ -995,13 +953,7 @@ fun App() {
                             Line(tr("Export quality", "Качество экспорта"), if (low) tr("Standard", "Обычное") else tr("High", "Высокое")) { low = !low; put("low", low) }
                         }
                         Group(tr("About", "О приложении")) {
-                            Line(tr("Send feedback", "Отправить отзыв")) { dialog = {
-                                val links = LocalUriHandler.current
-                                Sheet(tr("Send feedback", "Отправить отзыв"), ::close, cancel = false) {
-                                    BasicText(tr("Project developer", "Разраб проекта"), Modifier.tap { runCatching { links.openUri("https://t.me/deadweight225") } }.padding(vertical = 8.dp),
-                                        TextStyle(color = Accent, fontSize = 18.sp, fontFamily = jakarta, fontWeight = FontWeight(800), textDecoration = TextDecoration.Underline))
-                                }
-                            } }
+                            Line(tr("Send feedback", "Отправить отзыв")) { runCatching { links.openUri("https://t.me/deadweight225") } }
                             Line(tr("Privacy policy", "Конфиденциальность")) {
                                 info(tr("Privacy policy", "Конфиденциальность"), tr("Your boards and pictures are stored only on this device. Tierly does not send them anywhere. Web search opens Bing, which receives your search words.",
                                     "Доски и картинки хранятся только на этом устройстве. Tierly никуда их не отправляет. Поиск картинок использует Bing, и он получает ваш запрос."))

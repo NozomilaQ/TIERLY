@@ -242,7 +242,7 @@ fun WebSearch(close: () -> Unit, add: (Item) -> Unit) {
         }
     }
     LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
-    Column(Modifier.fillMaxSize().background(LocalSkin.current.solid.copy(alpha = .72f)).pointerInput(Unit) { detectTapGestures { } }
+    Column(Modifier.fillMaxSize().background(LocalSkin.current.pane.copy(alpha = .62f)).pointerInput(Unit) { detectTapGestures { } }
         .statusBarsPadding().navigationBarsPadding().imePadding().padding(8.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(Modifier.size(48.dp), onClick = close) { BackIcon() }
