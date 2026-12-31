@@ -24,7 +24,7 @@ jobs:
           set -euo pipefail
           git pull --rebase origin main
           shopt -s nullglob
-          archives=(TIERLY-*-update.zip)
+          archives=(TIERLY-*-update*.zip)
           if [ "${#archives[@]}" -gt 1 ]; then
             echo "More than one update archive found; refusing ambiguous update."
             printf '%s\n' "${archives[@]}"
