@@ -247,19 +247,20 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         }.statusBarsPadding().verticalScroll(scroll).padding(12.dp, 24.dp), Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 Pill(Modifier.size(48.dp), onClick = back) { BackIcon() }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill(Modifier.size(48.dp), onClick = share) { Icon("M12 15V4M8 8l4-4 4 4M5 13v6h14v-6") }
                 Pill(Modifier.size(48.dp), onClick = {
                     ask {
                         @Composable fun Action(label: String, run: () -> Unit) = Pill(Modifier.fillMaxWidth(), onClick = { close(); run() }) { Txt(label, 15, 800) }
                         Sheet(b.name, close, cancel = false, ok = tr("Close", "Закрыть")) {
-                            Action(tr("Share picture", "Поделиться картинкой"), share)
                             Action(tr("Tiers", "Тиры"), edit)
                             Action(tr("Duel", "Дуэль"), duel)
                             Action(tr("Select several", "Выбрать несколько")) { sel = null; picked = emptySet() }
                             Action(tr("Presentation", "Презентация")) { show = true }
-                            Action(tr("Sort by rating", "Сортировать по оценке")) { moves++; change(latest.copy(items = latest.items.sortedByDescending { it.rating })) }
                         }
                     }
                 }) { DotsIcon() }
+                }
             }
             Txt(b.name, 38, 800, modifier = Modifier.padding(6.dp, 12.dp, 6.dp, 0.dp))
             Txt(meta(b), 12, color = LocalSkin.current.mut, modifier = Modifier.padding(horizontal = 6.dp))

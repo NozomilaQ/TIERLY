@@ -13,11 +13,12 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+var noCopies = true     // the "no duplicates" setting
 data class Tier(val name: String, val color: Long)
 data class Item(val id: String, val name: String, val tier: Int, val path: String, val note: String = "",
     val rating: Int = 0, val status: String = "", val done: Long = 0)
 data class Board(val id: String, val name: String, val tiers: List<Tier>, val items: List<Item> = emptyList(),
-    val closed: Boolean = false, val date: Long = System.currentTimeMillis(), val pinned: Boolean = false)
+    val closed: Boolean = false, val date: Long = System.currentTimeMillis(), val pinned: Boolean = false, val kind: String = "games")
 
 val PAL = listOf(0xFFFF6B5A, 0xFFFF5D9E, 0xFFFFA53D, 0xFFF5D547, 0xFFB5D94C, 0xFF72C96A, 0xFF35C9B0, 0xFF55A8FF, 0xFF6C7BFF, 0xFFA08FFF, 0xFFD17CF0, 0xFF9A98AB)
 val BASE = listOf(PAL[0], PAL[2], PAL[3], PAL[5], PAL[7])
@@ -27,7 +28,7 @@ fun ink(c: Long): Long = if ((c shr 16 and 255) * .299 + (c shr 8 and 255) * .58
 
 // The backup format is the same as in the web version, so boards can be moved over.
 private fun toJson(list: List<Board>, embed: Boolean) = JSONArray(list.map { b ->
-    JSONObject().put("id", b.id).put("name", b.name).put("closed", b.closed).put("pinned", b.pinned).put("date", b.date)
+    JSONObject().put("id", b.id).put("name", b.name).put("closed", b.closed).put("pinned", b.pinned).put("kind", b.kind).put("date", b.date)
         .put("tiers", JSONArray(b.tiers.map { it.name }))
         .put("colors", JSONArray(b.tiers.map { "#%06x".format(it.color and 0xFFFFFF) }))
         .put("items", JSONArray(b.items.map { i ->
@@ -55,7 +56,7 @@ private fun fromJson(c: Context, a: JSONArray) = List(a.length()) { n ->
                 f.path
             }
             Item(i.getString("id"), i.optString("name").takeIf { caption(it) } ?: "", i.getInt("tier"), path, i.optString("note"), i.optInt("rating"), i.optString("status"), i.optLong("done"))
-        }, b.optBoolean("closed"), b.optLong("date", System.currentTimeMillis()), b.optBoolean("pinned"))
+        }, b.optBoolean("closed"), b.optLong("date", System.currentTimeMillis()), b.optBoolean("pinned"), b.optString("kind").ifEmpty { "games" })
 }
 
 fun load(c: Context): List<Board> = runCatching { fromJson(c, JSONArray(File(c.filesDir, "boards3.json").readText())) }.getOrDefault(emptyList())
@@ -322,6 +323,7 @@ fun drawTop(c: Context, b: Board, dark: Boolean, labels: Boolean, wide: Boolean,
 
 /** Leaves out pictures the board already has (the same file contents). */
 fun unseen(existing: List<Item>, added: List<Item>): List<Item> {
+    if (!noCopies) return added
     val kept = existing.map { File(it.path) }.toMutableList()
     return added.filter { item ->
         val file = File(item.path)

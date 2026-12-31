@@ -140,6 +140,8 @@ fun App() {
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
     var low by remember { mutableStateOf(prefs.getBoolean("low", false)) }
     var guard by remember { mutableStateOf(prefs.getBoolean("guard", false)) }
+    var unique by remember { mutableStateOf(prefs.getBoolean("unique", true)) }
+    SideEffect { noCopies = unique }
     remember { ru = prefs.getBoolean("ru", Locale.getDefault().language == "ru"); true }
     fun put(k: String, v: Boolean) = prefs.edit().putBoolean(k, v).apply()
     val vibrator = remember { c.getSystemService(Vibrator::class.java) }
@@ -160,6 +162,7 @@ fun App() {
     var settings by rememberSaveable { mutableStateOf(false) }
     var tiermaker by remember { mutableStateOf<String?>(null) }
     val links = LocalUriHandler.current
+    var tab by rememberSaveable { mutableStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var splash by rememberSaveable { mutableStateOf(true) }
     var originY by remember { mutableStateOf(.5f) }
@@ -301,13 +304,17 @@ fun App() {
     fun newBoard() {
         dialog = {
             var name by remember { mutableStateOf("") }
+            var kind by remember { mutableStateOf(0) }
             Sheet(tr("New board", "Новая доска"), ::close, onOk = {
                 if (name.isNotBlank()) {
-                    val b = Board(uid(), name.trim(), listOf("S", "A", "B", "C", "D").mapIndexed { n, s -> Tier(s, BASE[n]) })
+                    val b = Board(uid(), name.trim(), listOf("S", "A", "B", "C", "D").mapIndexed { n, s -> Tier(s, BASE[n]) }, kind = KINDS[kind])
                     commit(boards + b)
                     openId = b.id
                 }
-            }) { Input(name, { name = it.take(60) }, tr("Board name", "Название доски")) }
+            }) {
+                Input(name, { name = it.take(60) }, tr("Board name", "Название доски"))
+                Choice(kinds(), kind) { kind = it }
+            }
         }
     }
     fun menu(b: Board) {
@@ -323,16 +330,6 @@ fun App() {
                     commit(boards + b.copy(id = uid(), name = b.name + tr(" (copy)", " (копия)"), pinned = false, items = b.items.map { it.copy(id = uid()) }))
                     close()
                 }) { Txt(tr("Duplicate", "Сделать копию"), 16, 800) }
-                if (boards.size > 1) Pill(Modifier.fillMaxWidth(), onClick = {
-                    close()
-                    dialog = {
-                        Sheet(tr("Compare with", "Сравнить с"), ::close, cancel = false, ok = tr("Cancel", "Отмена")) {
-                            boards.filter { it.id != b.id }.forEach { other ->
-                                Pill(Modifier.fillMaxWidth(), onClick = { dialog = { CompareSheet(b, other, ::close) } }) { Txt(other.name, 15, 800) }
-                            }
-                        }
-                    }
-                }) { Txt(tr("Compare", "Сравнить"), 16, 800) }
                 Pill(Modifier.fillMaxWidth(), onClick = { close(); shareBoard(b) }) { Txt(tr("Share board", "Поделиться доской"), 16, 800) }
                 Pill(Modifier.fillMaxWidth(), onClick = {
                     if (!sure) { sure = true } else {
@@ -406,6 +403,7 @@ fun App() {
                             }
                             Line(tr("Language", "Язык"), tr("English", "Русский")) { ru = !ru; put("ru", ru) }
                             Line(tr("Haptics", "Вибрация"), toggle = haptics) { haptics = !haptics; put("haptics", haptics) }
+                            Line(tr("No duplicates", "Запрет дубликатов"), toggle = unique) { unique = !unique; noCopies = unique; put("unique", unique) }
                             Line(tr("Touch protection", "Защита от касаний"), toggle = guard) { guard = !guard; put("guard", guard) }
                         }
                         Group(tr("Data", "Данные")) {
@@ -454,7 +452,7 @@ fun App() {
                         guard = guard, ask = { dialog = it }, close = ::close, duel = { duel = open.id }, view = { item ->
                             fun update(f: (List<Item>) -> List<Item>) { boards.find { it.id == open.id }?.let { change(it.copy(items = f(it.items))) } }
                             dialog = {
-                                PictureSheet(item, ::close, { made -> update { list -> list.map { if (it.id == made.id) made.copy(tier = it.tier) else it } } }) {
+                                PictureSheet(item, open.kind, ::close, { made -> update { list -> list.map { if (it.id == made.id) made.copy(tier = it.tier) else it } } }) {
                                     update { list -> list.filter { it.id != item.id } }
                                 }
                             }
@@ -467,6 +465,8 @@ fun App() {
                             drawLayer(behind)
                         }) {
                             Row(Modifier.padding(8.dp, 36.dp, 8.dp, 0.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Logo(); Title() }
+                            Choice(listOf(tr("Boards", "Доски"), "Your Game Awards"), tab) { tab = it }
+                            if (tab == 1) Awards(boards, { dialog = it }, ::close) else {
                             Txt(tr("Your boards", "Ваши доски") + " · ${boards.size}", 13, color = skin.mut, modifier = Modifier.padding(8.dp, 0.dp, 8.dp, 8.dp))
                             if (boards.isEmpty()) Txt(tr("No boards yet. Create your first one.", "Досок пока нет. Создайте первую."), modifier = Modifier.padding(8.dp))
                             if (boards.size > 1) Input(query, { query = it }, tr("Search boards and pictures", "Поиск по доскам и картинкам"))
@@ -479,6 +479,7 @@ fun App() {
                                         openId = b.id
                                     }, { menu(b) })
                                 }
+                            }
                             }
                             Spacer(Modifier.height(130.dp))
                         }
@@ -507,7 +508,17 @@ fun App() {
                 }
             }
             }
-            tiermaker?.let { link -> TierMaker(link, { tiermaker = null }) { board -> commit(boards + board); tiermaker = null; openId = board.id } }
+            tiermaker?.let { link -> TierMaker(link, { tiermaker = null }) { board ->
+                commit(boards + board)
+                tiermaker = null
+                openId = board.id
+                dialog = {
+                    var kind by remember { mutableStateOf(0) }
+                    Sheet(tr("Category", "Категория"), ::close, cancel = false, onOk = {
+                        boards.find { it.id == board.id }?.let { change(it.copy(kind = KINDS[kind])) }
+                    }) { Choice(kinds(), kind) { kind = it } }
+                }
+            } }
             Debris()
             AnimatedVisibility(undo != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp),
                 enter = fadeIn(tween(400)) + scaleIn(spring(.7f, 250f), .8f), exit = fadeOut(tween(400))) {

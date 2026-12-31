@@ -23,7 +23,7 @@ import java.util.Locale
 
 /** Name, note, rating, status, finishing date and replacing the picture. */
 @Composable
-fun PictureSheet(start: Item, close: () -> Unit, save: (Item) -> Unit, delete: () -> Unit) {
+fun PictureSheet(start: Item, kind: String, close: () -> Unit, save: (Item) -> Unit, delete: () -> Unit) {
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
     var item by remember { mutableStateOf(start) }
@@ -43,19 +43,21 @@ fun PictureSheet(start: Item, close: () -> Unit, save: (Item) -> Unit, delete: (
         Input(item.note, { item = item.copy(note = it.take(2000)) }, tr("Note", "Заметка"), lines = 3)
         if (item.note.length > 80) Pill(Modifier.fillMaxWidth(), onClick = { full = true }) { Txt(tr("Read in full", "Раскрыть полностью"), 14) }
         if (full) NoteWindow(item.note) { full = false }
+        if (kind != "other") {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
             for (n in 1..5) Txt(if (n <= item.rating) "★" else "☆", 30, color = Color(0xFFFFC447),
                 modifier = Modifier.press { item = item.copy(rating = if (item.rating == n) 0 else n) })
         }
         val states = listOf("", "done", "dropped", "wish")
-        Choice(listOf("—", tr("Done", "Прошёл"), tr("Dropped", "Бросил"), tr("Wish", "Хочу")), states.indexOf(item.status).coerceAtLeast(0)) {
+        Choice(listOf("—", if (kind == "films") tr("Watched", "Смотрел") else tr("Done", "Прошёл"), tr("Dropped", "Бросил"), tr("Wish", "Хочу")), states.indexOf(item.status).coerceAtLeast(0)) {
             item = item.copy(status = states[it], done = if (states[it] == "done" && item.done == 0L) System.currentTimeMillis() else item.done)
         }
         if (item.status == "done") Pill(Modifier.fillMaxWidth(), onClick = {
             val day = Calendar.getInstance().apply { timeInMillis = item.done }
             DatePickerDialog(c, { _, y, m, d -> item = item.copy(done = Calendar.getInstance().apply { set(y, m, d) }.timeInMillis) },
                 day.get(Calendar.YEAR), day.get(Calendar.MONTH), day.get(Calendar.DAY_OF_MONTH)).show()
-        }) { Txt(tr("Finished ", "Пройдено ") + SimpleDateFormat("d MMM yyyy", if (ru) Locale("ru") else Locale.ENGLISH).format(item.done), 14) }
+        }) { Txt((if (kind == "films") tr("Watched ", "Просмотрено ") else tr("Finished ", "Пройдено ")) + SimpleDateFormat("d MMM yyyy", if (ru) Locale("ru") else Locale.ENGLISH).format(item.done), 14) }
+        }
         Pill(Modifier.fillMaxWidth(), onClick = { delete(); close() }) { Txt(tr("Delete", "Удалить"), 15, 800, Color(0xFFFF6B5A)) }
     }
 }
