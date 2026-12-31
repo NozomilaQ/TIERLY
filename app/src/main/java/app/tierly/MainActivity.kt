@@ -69,6 +69,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 var ru by mutableStateOf(false)
+var shared by mutableStateOf<List<android.net.Uri>>(emptyList())
 var loading by mutableStateOf(false)      // a template is downloading
 var incoming by mutableStateOf<android.net.Uri?>(null)   // a shared board waiting to be added
 var clock by mutableStateOf(0f)             // one clock for the background and the title
@@ -100,6 +101,7 @@ class Skin(val dark: Boolean) {
     val line = if (dark) Color(0x26CDC4FF) else Color(0xE6FFFFFF)
     val hi = if (dark) Color(0x24FFFFFF) else Color.White
     val shadow = if (dark) Color(0x73000000) else Color(0x295A5096)
+    val button = if (dark) Color(0x2BFFFFFF) else Color(0xCCFFFFFF)
     val pane = if (dark) Color(0xB81C1B24) else Color(0xC2FFFFFF)       // panels over blurred content
     val rim = Brush.verticalGradient(if (dark) listOf(Color(0x52FFFFFF), Color(0x0DFFFFFF), Color(0x0DFFFFFF), Color(0x38FFFFFF))
         else listOf(Color.White, Color(0x66FFFFFF), Color(0x66FFFFFF), Color.White))
@@ -231,7 +233,8 @@ fun Haze() {
 
 @Composable
 fun Pill(modifier: Modifier = Modifier, main: Boolean = false, onClick: () -> Unit, content: @Composable () -> Unit) {
-    val look = if (main) Modifier.glow(Accent.copy(alpha = .4f), 28.dp, 20.dp, 6.dp).clip(CircleShape).background(Accent) else Modifier.glass(28)
+    val skin = LocalSkin.current
+    val look = Modifier.clip(CircleShape).background(if (main) Accent.copy(alpha = .9f) else skin.button).border(1.dp, skin.rim, CircleShape)
     Box(modifier.press(onClick).heightIn(min = 48.dp).then(look), Alignment.Center) { content() }
 }
 
@@ -291,7 +294,7 @@ fun Input(v: String, on: (String) -> Unit, hint: String, modifier: Modifier = Mo
     BasicTextField(v, on, modifier, singleLine = lines == 1, maxLines = lines,
         keyboardOptions = if (search != null) KeyboardOptions(imeAction = ImeAction.Search) else KeyboardOptions.Default,
         keyboardActions = KeyboardActions(onSearch = { search?.invoke() }), textStyle = style, cursorBrush = SolidColor(Accent), decorationBox = { inner ->
-        val look = if (boxed) Modifier.clip(RoundedCornerShape(16.dp)).background(s.bg).border(1.dp, s.line, RoundedCornerShape(16.dp)).padding(14.dp) else Modifier.padding(8.dp)
+        val look = if (boxed) Modifier.clip(RoundedCornerShape(16.dp)).background(s.button).border(1.dp, s.rim, RoundedCornerShape(16.dp)).padding(14.dp) else Modifier.padding(8.dp)
         Box(look) {
             if (v.isEmpty()) Txt(hint, color = s.mut)
             inner()
@@ -333,8 +336,9 @@ val cache = mutableMapOf<String, ImageBitmap>()
 
 @Composable
 fun Thumb(path: String, w: Int, h: Int, modifier: Modifier = Modifier, r: Int = 13, mark: Boolean = false) {
-    val img by produceState(cache[path], path) {
-        if (value == null) value = withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }?.also { cache[path] = it }
+    var img by remember(path) { mutableStateOf(cache[path]) }
+    LaunchedEffect(path) {
+        if (img == null) img = withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }?.also { cache[path] = it }
     }
     Box(modifier.size(w.dp, h.dp).clip(RoundedCornerShape(r.dp)).background(Color(0xFF655B9B))) {
         img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -430,6 +434,8 @@ fun Cells(tray: Boolean, content: @Composable () -> Unit) {
 @Composable
 fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> Unit, share: () -> Unit, rename: (Int) -> Unit, edit: () -> Unit, skipped: () -> Unit, duel: () -> Unit, view: (Item) -> Unit,
     guard: Boolean, ask: (@Composable () -> Unit) -> Unit, close: () -> Unit) {
+    var picked by remember { mutableStateOf<Set<String>?>(null) }
+    var show by remember { mutableStateOf(false) }
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
     val dp = LocalDensity.current.density
@@ -504,6 +510,68 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
     }
     val content = rememberGraphicsLayer()
     val frosted = frostedUnder(content, origin)
+    val loose = b.items.any { it.tier < 0 } || sel != null
+            val tierRow: @Composable (Int) -> Unit = { n ->
+                val t = b.tiers.getOrNull(n) ?: Tier("?", 0xFF888888)
+                val color = Color(t.color)
+                key(n) {
+                    DisposableEffect(Unit) { onDispose { rows.remove(n) } }
+                    val k by animateFloatAsState(if (hot == n) 1.025f else 1f, spring(.72f, 220f), label = "row")
+                    val shine = if (hot == n) Modifier.glow(color.copy(alpha = .5f), 24.dp, 24.dp, 0.dp) else Modifier
+                    val edge = if (hot == n) Modifier.border(2.dp, color, RoundedCornerShape(24.dp)) else Modifier
+                    Box(Modifier.fillMaxWidth().rise(n + 1).graphicsLayer { scaleX = k; scaleY = k }.onGloballyPositioned { rows[n] = it.boundsInRoot() }
+                        .then(shine).glass(24, color).then(edge).tap { sel?.let { move(it, n) } }.animateContentSize(spring(.88f, 160f)).padding(5.dp)) {
+                        Cells(n < 0) {
+                            b.items.filter { it.tier == n }.forEach { item ->
+                                key(item.id, moves) {
+                                    val chosen = if (sel == item.id || picked?.contains(item.id) == true) Modifier.glow(Accent.copy(alpha = .55f), 13.dp, 14.dp, 6.dp).border(3.dp, Accent, RoundedCornerShape(13.dp)) else Modifier
+                                    Thumb(item.path, 46, 60, Modifier
+                                        .onGloballyPositioned { spots[item.id] = it.boundsInRoot() }
+                                        .flip(item.id, memory, scroll, n >= 0)
+                                        .graphicsLayer {
+                                            alpha = if (drag == item.id) .25f else 1f
+                                            translationY = if (sel == item.id) -4.dp.toPx() else 0f
+                                        }
+                                        .then(chosen)
+                                        .pointerInput(item.id, guard, sel == item.id, picked != null) {
+                                            if (picked != null || (guard && sel != item.id)) return@pointerInput
+                                            if (n < 0) {
+                                                detectVerticalDragGestures(
+                                                    onDragStart = { finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it; pos = finger; angle = 0f; drag = item.id; buzz(1) },
+                                                    onDragEnd = { release() }, onDragCancel = { drag = null; hot = null }
+                                                ) { pointer, _ -> finger += pointer.positionChange(); pointer.consume() }
+                                                return@pointerInput
+                                            }
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    finger = (spots[item.id]?.topLeft ?: Offset.Zero) + it
+                                                    pos = finger
+                                                    angle = 0f
+                                                    drag = item.id
+                                                    buzz(1)
+                                                },
+                                                onDragEnd = { release() },
+                                                onDragCancel = { drag = null; hot = null }
+                                            ) { change, amount -> change.consume(); finger += amount }
+                                        }
+                                        .combinedClickable(remember { MutableInteractionSource() }, null,
+                                            onLongClick = { if (drag == null) { buzz(1); view(item) } },
+                                            onClick = {
+                                                buzz(0)
+                                                val set = picked
+                                                if (set != null) picked = if (item.id in set) set - item.id else set + item.id
+                                                else sel = if (sel == item.id) null else item.id
+                                            }),
+                                        mark = item.note.isNotEmpty())
+                                }
+                            }
+                        }
+                        Box(Modifier.matchParentSize()) {
+                            Tag(t, Modifier.width(48.dp).fillMaxHeight().then(if (n >= 0) Modifier.tap { sel?.let { move(it, n) } ?: rename(n) } else Modifier))
+                        }
+                    }
+                }
+            }
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot(); height = it.size.height }) {
         Column(Modifier.fillMaxSize().then(if (search) Modifier.blur(20.dp) else Modifier).drawWithContent {
             content.record { this@drawWithContent.drawContent() }
@@ -511,7 +579,19 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         }.statusBarsPadding().verticalScroll(scroll).padding(12.dp, 24.dp), Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 Pill(Modifier.size(48.dp), onClick = back) { BackIcon() }
-                Pill(onClick = share) { Txt(tr("Share", "Поделиться"), 15, 700, modifier = Modifier.padding(horizontal = 20.dp)) }
+                Pill(Modifier.size(48.dp), onClick = {
+                    ask {
+                        @Composable fun Action(label: String, run: () -> Unit) = Pill(Modifier.fillMaxWidth(), onClick = { close(); run() }) { Txt(label, 15, 800) }
+                        Sheet(b.name, close, cancel = false, ok = tr("Close", "Закрыть")) {
+                            Action(tr("Share picture", "Поделиться картинкой"), share)
+                            Action(tr("Tiers", "Тиры"), edit)
+                            Action(tr("Duel", "Дуэль"), duel)
+                            Action(tr("Select several", "Выбрать несколько")) { sel = null; picked = emptySet() }
+                            Action(tr("Presentation", "Презентация")) { show = true }
+                            Action(tr("Sort by rating", "Сортировать по оценке")) { moves++; change(latest.copy(items = latest.items.sortedByDescending { it.rating })) }
+                        }
+                    }
+                }) { DotsIcon() }
             }
             Txt(b.name, 38, 800, modifier = Modifier.padding(6.dp, 12.dp, 6.dp, 0.dp))
             Txt(meta(b), 12, color = LocalSkin.current.mut, modifier = Modifier.padding(horizontal = 6.dp))
@@ -534,10 +614,23 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                 if (open) tierRow(-1)
             }
         }
-        if (!search) Bar(frosted) {
-            Pill(onClick = {
+        picked?.let { set ->
+            BackHandler { picked = null }
+            fun apply(items: List<Item>) { moves++; buzz(2); picked = null; change(latest.copy(items = items)) }
+            Bar(frosted) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+                    latest.tiers.forEachIndexed { n, t ->
+                        Pill(Modifier.size(48.dp), onClick = { apply(latest.items.map { if (it.id in set) it.copy(tier = n) else it }) }) { Txt(t.name, 16, 800, Color(t.color)) }
+                    }
+                }
+                Pill(Modifier.size(48.dp), onClick = { apply(latest.items.filter { it.id !in set }) }) { Icon("M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13", 2f, Color(0xFFFF6B5A)) }
+                Pill(Modifier.size(48.dp), onClick = { picked = null }) { Txt("✕", 18) }
+            }
+        }
+        if (!search && picked == null) Bar(frosted) {
+            if (sel != null) Pill(onClick = {
                 val doomed = latest.items.find { it.id == sel }
-                if (doomed == null) edit() else {
+                if (doomed != null) {
                     crumble(spots[doomed.id], cache[doomed.path], listOf(Accent), 6, 8)
                     buzz(2)
                     sel = null
@@ -545,7 +638,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                     change(latest.copy(items = latest.items - doomed))
                 }
             }) {
-                Txt(if (sel != null) tr("Remove", "Удалить") else tr("Edit tiers", "Тиры"), modifier = Modifier.padding(horizontal = 22.dp))
+                Txt(if (sel != null) tr("Remove", "Удалить") else "", modifier = Modifier.padding(horizontal = 22.dp))
             }
             Pill(Modifier.weight(1f), main = true, onClick = {
                 ask {
@@ -559,6 +652,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
             }
         }
         if (search) WebSearch({ search = false }) { change(latest.copy(items = latest.items + unseen(latest.items, listOf(it)))) }
+        if (show) Present(b) { show = false }
         b.items.find { it.id == drag }?.let {
             Thumb(it.path, 52, 68, Modifier
                 .offset { IntOffset((pos.x - origin.x - 26 * dp).roundToInt(), (pos.y - origin.y - 14 * dp).roundToInt()) }
@@ -698,7 +792,8 @@ fun BottomSheet(title: String, onClose: () -> Unit, onOk: () -> Unit, body: @Com
 
 fun picture(c: android.content.Context, b: Board, style: Int, wide: Boolean, quality: Float, labels: Boolean, top: Int) =
     if (top == 1) drawTop(c, b, style == 1, labels, wide, tr("Top 5 · ", "Топ-5 · ") + b.name)
-    else if (top == 2) drawYear(c, b, style == 1, labels, tr("My year ", "Итоги года ") + SimpleDateFormat("yyyy", Locale.ENGLISH).format(Date(b.date)),
+    else if (top == 2) drawYear(c, b.copy(items = b.items.filter { it.done > 0 && SimpleDateFormat("yyyy", Locale.ENGLISH).format(Date(it.done)) ==
+        SimpleDateFormat("yyyy", Locale.ENGLISH).format(Date(b.date)) }.ifEmpty { b.items }), style == 1, labels, tr("My year ", "Итоги года ") + SimpleDateFormat("yyyy", Locale.ENGLISH).format(Date(b.date)),
         plural(b.items.size, "item", "картинка", "картинки", "картинок"))
     else drawBoard(c, b, style, meta(b, false), wide, quality, labels)
 
@@ -717,6 +812,11 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun receive(intent: Intent) {
+        if (intent.type?.startsWith("image/") == true) {
+            val many = intent.clipData
+            shared = if (many != null) List(many.itemCount) { many.getItemAt(it).uri }.filter { it?.scheme == "content" } else emptyList()
+            return
+        }
         val uri = if (intent.action == Intent.ACTION_SEND) intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM) else intent.data
         if (uri?.scheme == "content") incoming = uri
     }
@@ -752,6 +852,7 @@ fun App() {
     var settings by rememberSaveable { mutableStateOf(false) }
     var tiermaker by remember { mutableStateOf<String?>(null) }
     val links = LocalUriHandler.current
+    var query by rememberSaveable { mutableStateOf("") }
     var splash by rememberSaveable { mutableStateOf(true) }
     var originY by remember { mutableStateOf(.5f) }
     var dialog by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
@@ -760,12 +861,14 @@ fun App() {
     fun size(l: List<Board>) = l.size + l.sumOf { it.items.size + it.tiers.size }
     fun commit(l: List<Board>) {
         undo = if (size(l) < size(boards)) boards else null
+        val gone = removed(boards, l)
+        if (gone.isNotEmpty()) saveTrash(c, gone + loadTrash(c))
         boards = l
         save(c, l)
     }
     LaunchedEffect(undo) { if (undo != null) { delay(3000); undo = null } }
     LaunchedEffect(Unit) {
-        val used = boards.flatMap { it.items }.map { it.path }.toSet()
+        val used = (boards + loadTrash(c)).flatMap { it.items }.map { it.path }.toSet()
         // Only when the boards were really read, so a failed load never removes pictures.
         if (used.isNotEmpty()) withContext(Dispatchers.IO) {
             c.filesDir.listFiles()?.filter { it.name.endsWith(".img") && it.path !in used }?.forEach { it.delete() }
@@ -842,6 +945,46 @@ fun App() {
                 val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 intent.clipData = ClipData.newRawUri("", uri)
                 c.startActivity(Intent.createChooser(intent, null))
+            }
+        }
+    }
+
+    fun trash() {
+        dialog = {
+            var list by remember { mutableStateOf(loadTrash(c)) }
+            Sheet(tr("Trash · 30 days", "Корзина · 30 дней"), ::close, cancel = false) {
+                if (list.isEmpty()) Txt(tr("Empty", "Пусто"), color = LocalSkin.current.mut)
+                list.take(30).forEach { entry ->
+                    Pill(Modifier.fillMaxWidth(), onClick = {
+                        val there = boards.find { it.id == entry.id }
+                        commit(if (there == null) boards + entry else boards.map { b ->
+                            if (b.id != entry.id) b else b.copy(items = b.items + entry.items.filter { i -> b.items.none { it.id == i.id } }
+                                .map { if (it.tier < b.tiers.size) it else it.copy(tier = -1) })
+                        })
+                        list = list - entry
+                        saveTrash(c, list)
+                    }) { Txt(tr("Restore: ", "Вернуть: ") + entry.name + " · " + entry.items.size, 13, modifier = Modifier.padding(8.dp)) }
+                }
+                if (list.isNotEmpty()) Pill(Modifier.fillMaxWidth(), onClick = { list = emptyList(); saveTrash(c, list) }) { Txt(tr("Empty the trash", "Очистить корзину"), 14, 800, Color(0xFFFF6B5A)) }
+            }
+        }
+    }
+    LaunchedEffect(shared) {
+        val uris = shared.ifEmpty { return@LaunchedEffect }
+        shared = emptyList()
+        if (boards.isEmpty()) info(tr("No boards", "Нет досок"), tr("Create a board first, then share again.", "Сначала создайте доску, потом поделитесь снова."))
+        else dialog = {
+            Sheet(tr("Add to which board?", "В какую доску?"), ::close, cancel = false, ok = tr("Cancel", "Отмена")) {
+                boards.forEach { b ->
+                    Pill(Modifier.fillMaxWidth(), onClick = {
+                        close()
+                        scope.launch {
+                            val added = withContext(Dispatchers.IO) { unseen(b.items, uris.mapNotNull { importImage(c, it) }) }
+                            boards.find { it.id == b.id }?.let { change(it.copy(items = it.items + added)) }
+                            openId = b.id
+                        }
+                    }) { Txt(b.name, 15, 800) }
+                }
             }
         }
     }
@@ -948,6 +1091,7 @@ fun App() {
                         }
                         Group(tr("Data", "Данные")) {
                             Line(tr("Auto copy", "Автокопия"), toggle = auto, onSwitch = { auto = !auto; put("auto", auto) }) { folder.launch(null) }
+                            Line(tr("Trash", "Корзина")) { trash() }
                             Line(tr("Back up boards", "Резервная копия")) { saver.launch("tierly-backup.json") }
                             Line(tr("Restore backup", "Восстановить копию")) { opener.launch(arrayOf("*/*")) }
                             Line(tr("Export quality", "Качество экспорта"), if (low) tr("Standard", "Обычное") else tr("High", "Высокое")) { low = !low; put("low", low) }
@@ -989,22 +1133,10 @@ fun App() {
                         },
                         skipped = { info(tr("Some pictures were skipped", "Часть картинок пропущена"), tr("Some files could not be read.", "Некоторые файлы не удалось прочитать.")) },
                         guard = guard, ask = { dialog = it }, close = ::close, duel = { duel = open.id }, view = { item ->
+                            fun update(f: (List<Item>) -> List<Item>) { boards.find { it.id == open.id }?.let { change(it.copy(items = f(it.items))) } }
                             dialog = {
-                                var name by remember { mutableStateOf(item.name) }
-                                var note by remember { mutableStateOf(item.note) }
-                                Sheet(tr("Picture", "Картинка"), ::close, onOk = {
-                                    change(open.copy(items = open.items.map { if (it.id == item.id) it.copy(name = name, note = note) else it }))
-                                }) {
-                                    Box(Modifier.fillMaxWidth(), Alignment.Center) { Thumb(item.path, 180, 240, r = 24) }
-                                    Input(name, { name = it.take(60) }, tr("Name", "Название"))
-                                    Input(note, { note = it.take(2000) }, tr("Note", "Заметка"), lines = 3)
-                                    var full by remember { mutableStateOf(false) }
-                                    if (note.length > 80 || note.count { it == '\n' } > 2) Txt(tr("Read in full ›", "Раскрыть полностью ›"), 14, 800, Accent, Modifier.tap { full = true }.padding(6.dp))
-                                    if (full) NoteWindow(note) { full = false }
-                                    Pill(Modifier.fillMaxWidth(), onClick = {
-                                        change(open.copy(items = open.items.filter { it.id != item.id }))
-                                        close()
-                                    }) { Txt(tr("Delete", "Удалить"), 16, 800, Color(0xFFFF6B5A)) }
+                                PictureSheet(item, ::close, { made -> update { list -> list.map { if (it.id == made.id) made.copy(tier = it.tier) else it } } }) {
+                                    update { list -> list.filter { it.id != item.id } }
                                 }
                             }
                         })
@@ -1018,7 +1150,9 @@ fun App() {
                             Row(Modifier.padding(8.dp, 36.dp, 8.dp, 0.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Logo(); Title() }
                             Txt(tr("Your boards", "Ваши доски") + " · ${boards.size}", 13, color = skin.mut, modifier = Modifier.padding(8.dp, 0.dp, 8.dp, 8.dp))
                             if (boards.isEmpty()) Txt(tr("No boards yet. Create your first one.", "Досок пока нет. Создайте первую."), modifier = Modifier.padding(8.dp))
-                            boards.sortedByDescending { it.pinned }.forEachIndexed { i, b ->
+                            if (boards.size > 1) Input(query, { query = it }, tr("Search boards and pictures", "Поиск по доскам и картинкам"))
+                            boards.filter { b -> b.name.contains(query, true) || (query.isNotBlank() && b.items.any { it.name.contains(query, true) }) }
+                                .sortedByDescending { it.pinned }.forEachIndexed { i, b ->
                                 key(b.id) {
                                     if (b.pinned) Txt(tr("PINNED", "ЗАКРЕПЛЕНО"), 12, 800, Accent, Modifier.padding(start = 12.dp))
                                     BoardCard(b, i, max, { change(b.copy(closed = !b.closed)) }, { y ->
