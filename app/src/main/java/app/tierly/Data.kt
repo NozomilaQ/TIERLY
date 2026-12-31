@@ -14,7 +14,8 @@ import java.io.File
 import java.util.UUID
 
 data class Tier(val name: String, val color: Long)
-data class Item(val id: String, val name: String, val tier: Int, val path: String, val note: String = "")
+data class Item(val id: String, val name: String, val tier: Int, val path: String, val note: String = "",
+    val rating: Int = 0, val status: String = "", val done: Long = 0)
 data class Board(val id: String, val name: String, val tiers: List<Tier>, val items: List<Item> = emptyList(),
     val closed: Boolean = false, val date: Long = System.currentTimeMillis(), val pinned: Boolean = false)
 
@@ -30,7 +31,7 @@ private fun toJson(list: List<Board>, embed: Boolean) = JSONArray(list.map { b -
         .put("tiers", JSONArray(b.tiers.map { it.name }))
         .put("colors", JSONArray(b.tiers.map { "#%06x".format(it.color and 0xFFFFFF) }))
         .put("items", JSONArray(b.items.map { i ->
-            val o = JSONObject().put("id", i.id).put("name", i.name).put("tier", i.tier).put("note", i.note)
+            val o = JSONObject().put("id", i.id).put("name", i.name).put("tier", i.tier).put("note", i.note).put("rating", i.rating).put("status", i.status).put("done", i.done)
             if (embed) o.put("src", "data:image/jpeg;base64," + Base64.encodeToString(File(i.path).readBytes(), Base64.NO_WRAP))
             else o.put("path", i.path)
         }))
@@ -53,7 +54,7 @@ private fun fromJson(c: Context, a: JSONArray) = List(a.length()) { n ->
                 f.writeBytes(Base64.decode(i.getString("src").substringAfter(','), Base64.DEFAULT))
                 f.path
             }
-            Item(i.getString("id"), i.optString("name").takeIf { caption(it) } ?: "", i.getInt("tier"), path, i.optString("note"))
+            Item(i.getString("id"), i.optString("name").takeIf { caption(it) } ?: "", i.getInt("tier"), path, i.optString("note"), i.optInt("rating"), i.optString("status"), i.optLong("done"))
         }, b.optBoolean("closed"), b.optLong("date", System.currentTimeMillis()), b.optBoolean("pinned"))
 }
 
@@ -329,4 +330,14 @@ fun unseen(existing: List<Item>, added: List<Item>): List<Item> {
         if (twice) file.delete() else kept.add(file)
         !twice
     }
+}
+
+// Deleted pictures and boards wait here for 30 days.
+fun loadTrash(c: Context): List<Board> = runCatching { fromJson(c, JSONArray(File(c.filesDir, "trash.json").readText())) }.getOrDefault(emptyList())
+    .filter { System.currentTimeMillis() - it.date < 30 * 86_400_000L }
+fun saveTrash(c: Context, l: List<Board>) = File(c.filesDir, "trash.json").writeText(toJson(l, false).toString())
+fun removed(before: List<Board>, after: List<Board>): List<Board> = before.mapNotNull { old ->
+    val now = after.find { it.id == old.id }
+    val lost = if (now == null) old.items else { val kept = now.items.map { it.id }.toSet(); old.items.filter { it.id !in kept } }
+    if (now == null || lost.isNotEmpty()) old.copy(items = lost, date = System.currentTimeMillis()) else null
 }
