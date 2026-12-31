@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "app.tierly"
     compileSdk = 35
-    defaultConfig { applicationId = "app.tierly"; minSdk = 29; targetSdk = 35; versionCode = 11; versionName = "0.6.0" }
+    defaultConfig { applicationId = "app.tierly"; minSdk = 29; targetSdk = 35; versionCode = 12; versionName = "0.6.1" }
     // A fixed debug key, so that a new build installs over the old one.
     signingConfigs {
         getByName("debug") {
@@ -28,6 +28,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.foundation:foundation")
