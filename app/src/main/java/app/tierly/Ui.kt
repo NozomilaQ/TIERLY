@@ -74,6 +74,7 @@ val jakarta = FontFamily(listOf(500, 700, 800).map {
     Font(R.font.jakarta, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
 })
 var accent by mutableStateOf(Color(0xFFA08FFF))
+@get:JvmName("getAccentConstant")
 val Accent: Color get() = accent
 var look by mutableStateOf(0)           // 0 standard, 1 neon, 2 minimal
 var hazeTint by mutableStateOf(0L)      // background colour of the open board
