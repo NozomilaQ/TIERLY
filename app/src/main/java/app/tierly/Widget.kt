@@ -55,7 +55,7 @@ private fun drawWidget(c: Context, board: Board?, w: Float, h: Float, scale: Flo
     x.clipPath(Path().apply { addRoundRect(frame, 26f, 26f, Path.Direction.CW) })
     p.shader = LinearGradient(0f, 0f, w, h, 0xF2241E42.toInt(), 0xF2121019.toInt(), Shader.TileMode.CLAMP)
     x.drawRect(frame, p)
-    listOf(Triple(0f, 0f, 0x8F78FF), Triple(w, h * .3f, 0xFF5D9E), Triple(w * .4f, h, 0x35C9B0)).forEach { (cx, cy, colour) ->
+    listOf(Triple(0f, 0f, c.getSharedPreferences("s", 0).getLong("accent", 0xFFA08FFF).toInt() and 0xFFFFFF), Triple(w, h * .3f, 0xFF5D9E), Triple(w * .4f, h, 0x35C9B0)).forEach { (cx, cy, colour) ->
         p.shader = RadialGradient(cx, cy, w * .55f, colour or 0x44000000, colour, Shader.TileMode.CLAMP)
         x.drawRect(frame, p)
     }

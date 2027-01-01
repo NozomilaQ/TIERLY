@@ -105,7 +105,7 @@ fun Tournament(b: Board, close: () -> Unit, share: (Board) -> Unit) {
 
 /** Pictures come one at a time and stay where they are put. The result is a new board. */
 @Composable
-fun Blind(b: Board, close: () -> Unit, save: (Board) -> Unit) {
+fun Blind(b: Board, close: () -> Unit, duo: Boolean = false, save: (Board) -> Unit) {
     val order = remember { b.items.shuffled() }
     var placed by remember { mutableStateOf(listOf<Item>()) }
     val item = order.getOrNull(placed.size)
@@ -117,7 +117,21 @@ fun Blind(b: Board, close: () -> Unit, save: (Board) -> Unit) {
                 placed.filter { it.tier == n }.takeLast(6).forEach { Thumb(it.path, 36, 48) }
             }
         }
-        if (item == null) Pill(Modifier.fillMaxWidth(), main = true, onClick = {
+        if (item == null && duo) {
+            val mine = b.items.associate { it.id to it.tier }
+            val both = placed.filter { (mine[it.id] ?: -1) >= 0 }
+            val same = both.count { mine[it.id] == it.tier }
+            Txt(if (both.isEmpty()) tr("Nothing to compare", "Нечего сравнивать") else tr("Agreement: ", "Совпадение: ") + same * 100 / both.size + "%", 24, 800, Accent)
+            both.filter { mine[it.id] != it.tier }.forEach { x ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Thumb(x.path, 40, 54)
+                    b.tiers.getOrNull(mine[x.id] ?: -1)?.let { Tag(it, Modifier.size(40.dp)) }
+                    Txt("→", 18)
+                    b.tiers.getOrNull(x.tier)?.let { Tag(it, Modifier.size(40.dp)) }
+                }
+            }
+        }
+        if (item == null && !duo) Pill(Modifier.fillMaxWidth(), main = true, onClick = {
             save(b.copy(id = uid(), name = b.name + tr(" (blind)", " (вслепую)"), pinned = false, items = placed.map { it.copy(id = uid()) }))
         }) { Txt(tr("Save as a new board", "Сохранить новой доской"), 15, 800, OnAccent) }
     }
@@ -151,7 +165,14 @@ fun story(picture: Bitmap, dark: Boolean): Bitmap {
 }
 
 /** A short video: ranked pictures appear one by one, from the lowest tier to the best. */
-fun makeVideo(c: Context, b: Board): Uri? = runCatching {
+fun makeVideo(c: Context, b: Board, frames: Int = 30, music: Uri? = null): Uri? = runCatching {
+    // Only AAC sound can be put into an MP4 without re-encoding.
+    val sound = music?.let { MediaExtractor().apply { setDataSource(c, it, null) } }
+    val soundFormat = sound?.let { x ->
+        (0 until x.trackCount).firstOrNull { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm" }
+            ?.let { x.selectTrack(it); x.getTrackFormat(it) }
+    }
+    var soundTrack = -1
     val items = b.items.filter { it.tier >= 0 }.sortedByDescending { it.tier }.takeLast(60)
     require(items.isNotEmpty())
     val file = java.io.File(c.cacheDir, "show.mp4")
@@ -176,6 +197,7 @@ fun makeVideo(c: Context, b: Board): Uri? = runCatching {
             val index = codec.dequeueOutputBuffer(info, 10_000)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 track = muxer.addTrack(codec.outputFormat)
+                if (soundFormat != null) soundTrack = muxer.addTrack(soundFormat)
                 muxer.start()
             } else if (index >= 0) {
                 if (info.size > 0 && track >= 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
@@ -197,7 +219,7 @@ fun makeVideo(c: Context, b: Board): Uri? = runCatching {
     items.forEach { item ->
         val picture = BitmapFactory.decodeFile(item.path) ?: return@forEach
         val tier = b.tiers[item.tier]
-        for (frame in 0 until 30) {
+        for (frame in 0 until frames) {
             val x = surface.lockHardwareCanvas()
             x.drawColor(0xFF0D0B16.toInt())
             val t = minOf(1f, frame / 10f)
@@ -217,6 +239,18 @@ fun makeVideo(c: Context, b: Board): Uri? = runCatching {
         }
     }
     drain(true)
+    if (sound != null && soundTrack >= 0) {
+        val buffer = java.nio.ByteBuffer.allocate(262144)
+        val sample = MediaCodec.BufferInfo()
+        while (sound.sampleTime >= 0 && sound.sampleTime < written * 33_333L) {
+            val size = sound.readSampleData(buffer, 0)
+            if (size < 0) break
+            sample.set(0, size, sound.sampleTime, MediaCodec.BUFFER_FLAG_KEY_FRAME)
+            muxer.writeSampleData(soundTrack, buffer, sample)
+            sound.advance()
+        }
+    }
+    sound?.release()
     codec.stop()
     codec.release()
     muxer.stop()
