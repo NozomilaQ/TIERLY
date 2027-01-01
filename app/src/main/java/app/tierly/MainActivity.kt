@@ -163,7 +163,7 @@ fun App() {
             intArrayOf(VibrationEffect.EFFECT_TICK, VibrationEffect.EFFECT_CLICK, VibrationEffect.EFFECT_HEAVY_CLICK)[kind]))
     }
     val dark = if (theme == "auto") isSystemInDarkTheme() else theme == "dark"
-    val skin = remember(dark, accent, look) { Skin(dark) }
+    val skin = remember(dark) { Skin(dark) }
     SideEffect {
         val bars = WindowCompat.getInsetsController((view.context as Activity).window, view)
         bars.isAppearanceLightStatusBars = !dark
@@ -359,10 +359,6 @@ fun App() {
                     commit(boards + b.copy(id = uid(), name = b.name + tr(" (copy)", " (копия)"), pinned = false, items = b.items.map { it.copy(id = uid()) }))
                     close()
                 }) { Txt(tr("Duplicate", "Сделать копию"), 16, 800) }
-                if (boards.size > 1) Pill(Modifier.fillMaxWidth(), onClick = {
-                    close()
-                    dialog = { ReorderSheet(boards, ::close) { commit(it) } }
-                }) { Txt(tr("Board order", "Порядок досок"), 16, 800) }
                 Pill(Modifier.fillMaxWidth(), onClick = { close(); shareBoard(b) }) { Txt(tr("Share board", "Поделиться доской"), 16, 800) }
                 Pill(Modifier.fillMaxWidth(), onClick = {
                     if (!sure) { sure = true } else {
@@ -496,16 +492,6 @@ fun App() {
                                 Line(tr("Export quality", "Качество экспорта"), if (low) tr("Standard", "Обычное") else tr("High", "Высокое")) { low = !low; put("low", low) }
                             }
                         } else Group(tr("About", "О приложении")) {
-                            val here = remember { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "" }
-                            Line(tr("Check for update", "Проверить обновление"), here) {
-                                scope.launch {
-                                    val found = withContext(Dispatchers.IO) { latestRelease() }
-                                    if (found == null) info(tr("No connection", "Нет связи"), tr("Could not ask GitHub.", "Не удалось спросить GitHub."))
-                                    else if (!newer(found.first, here)) info(tr("Up to date", "Всё свежее"), tr("You have the newest version.", "У вас последняя версия."))
-                                    else dialog = { Sheet(tr("Version ", "Версия ") + found.first, ::close, ok = tr("Download", "Скачать"), onOk = { runCatching { links.openUri(found.second) } }) {
-                                        Txt(tr("The APK opens in the browser. Install it over the app.", "APK откроется в браузере. Установите поверх приложения.")) } }
-                                }
-                            }
                             Line(tr("Send feedback", "Отправить отзыв")) { runCatching { links.openUri("https://t.me/deadweight225") } }
                             Line(tr("Privacy policy", "Конфиденциальность")) {
                                 info(tr("Privacy policy", "Конфиденциальность"), tr("Your boards and pictures are stored only on this device. Web search and TierMaker open their sites.",

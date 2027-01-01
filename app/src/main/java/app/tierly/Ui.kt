@@ -74,16 +74,15 @@ val jakarta = FontFamily(listOf(500, 700, 800).map {
     Font(R.font.jakarta, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
 })
 var accent by mutableStateOf(Color(0xFFA08FFF))
+@get:JvmName("getAccentConstant")
 val Accent: Color get() = accent
 var look by mutableStateOf(0)           // 0 standard, 1 neon, 2 minimal
 var hazeTint by mutableStateOf(0L)      // background colour of the open board
 val OnAccent = Color(0xFF130D33)
 val Ease = CubicBezierEasing(.2f, .8f, .2f, 1f)
 
-fun soft(r: Int): Int = when (look) { 1 -> r * 6 / 10; 2 -> r * 4 / 10; else -> r * 11 / 10 }
-fun pill() = if (look == 0) CircleShape else RoundedCornerShape(if (look == 1) 14.dp else 10.dp)
 class Skin(val dark: Boolean) {
-    val bg = if (look == 1 && dark) Color(0xFF030306) else lerp(if (dark) Color(0xFF0B0A12) else Color(0xFFF5F4FA), accent, if (look == 2) .04f else .07f)
+    val bg = if (look == 1 && dark) Color(0xFF030306) else if (dark) Color(0xFF090812) else Color(0xFFF1F0F8)
     val fg = if (dark) Color(0xFFF4F3FA) else Color(0xFF17151F)
     val mut = if (dark) Color(0xFFAAA8BD) else Color(0xFF5D5A70)
     val solid = if (dark) Color(0xFF171524) else Color.White
@@ -91,13 +90,10 @@ class Skin(val dark: Boolean) {
     val line = if (dark) Color(0x26CDC4FF) else Color(0xE6FFFFFF)
     val hi = if (dark) Color(0x24FFFFFF) else Color.White
     val shadow = if (dark) Color(0x73000000) else Color(0x295A5096)
-    val button = accent.copy(alpha = if (look == 2) .12f else .17f).compositeOver(if (dark) Color(0x14FFFFFF) else Color(0xB3FFFFFF))
-    val pane = if (look == 2) lerp(if (dark) Color(0xFF17161E) else Color.White, accent, .06f) else accent.copy(alpha = .09f).compositeOver(if (dark) Color(0xB21A1922) else Color(0xC2FFFFFF))       // panels over blurred content
-    val rim = Brush.verticalGradient(when (look) {
-        1 -> listOf(accent.copy(alpha = .9f), accent.copy(alpha = .25f))
-        2 -> listOf(Color.Transparent, Color.Transparent)
-        else -> listOf(accent.copy(alpha = .22f), Color.Transparent, accent.copy(alpha = .08f))
-    })
+    val button = if (dark) Color(0x1FFFFFFF) else Color(0xCCFFFFFF)
+    val pane = if (dark) Color(0xB81C1B24) else Color(0xC2FFFFFF)       // panels over blurred content
+    val rim = Brush.verticalGradient(if (dark) listOf(Color(0x26FFFFFF), Color(0x08FFFFFF), Color(0x08FFFFFF), Color(0x14FFFFFF))
+        else listOf(Color.White, Color(0x66FFFFFF), Color(0x66FFFFFF), Color.White))
 }
 val LocalSkin = staticCompositionLocalOf { Skin(true) }
 
@@ -106,7 +102,7 @@ fun Txt(s: String, size: Int = 16, weight: Int = 500, color: Color = LocalSkin.c
     BasicText(s, modifier, TextStyle(color = color, fontSize = size.sp, fontFamily = jakarta, fontWeight = FontWeight(weight)), maxLines = lines)
 
 // Soft shadow drawn only outside the shape, so translucent glass stays clean.
-fun Modifier.glow(color: Color, r: Dp, blur: Dp = 28.dp, dy: Dp = 8.dp) = if (look == 2) this else drawWithCache {
+fun Modifier.glow(color: Color, r: Dp, blur: Dp = 18.dp, dy: Dp = 8.dp) = if (look == 2) this else drawWithCache {
     val shape = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(r.toPx()))) }
     val p = android.graphics.Paint()
     p.color = color.toArgb()
@@ -121,10 +117,10 @@ fun Modifier.glow(color: Color, r: Dp, blur: Dp = 28.dp, dy: Dp = 8.dp) = if (lo
 @Composable
 fun Modifier.glass(r: Int, tint: Color? = null): Modifier {
     val s = LocalSkin.current
-    val shape = RoundedCornerShape(soft(r).dp)
+    val shape = RoundedCornerShape(r.dp)
     val brush = if (tint != null) Brush.linearGradient(listOf(tint.copy(alpha = .24f).compositeOver(s.glass), tint.copy(alpha = .07f).compositeOver(s.glass)))
     else Brush.verticalGradient(listOf(s.pane.copy(alpha = .46f), s.pane.copy(alpha = .34f)))
-    return glow(s.shadow.copy(alpha = s.shadow.alpha * .7f), soft(r).dp).clip(shape).background(brush).then(if (look == 1 && tint != null) Modifier.border(2.dp, tint, shape) else Modifier.border(1.dp, s.rim, shape))
+    return glow(s.shadow, r.dp).clip(shape).background(brush).then(if (look == 1 && tint != null) Modifier.border(2.dp, tint, shape) else Modifier.border(1.dp, s.rim, shape))
 }
 
 @Composable
@@ -198,7 +194,7 @@ fun Haze() {
                     scale(1f + .18f * p) {
                         blobs.forEach { (c, x, y) ->
                             val o = Offset(size.width * x, size.height * y)
-                            val col = (if (hazeTint != 0L) Color(hazeTint) else lerp(hued(c, hue), Accent, .6f)).copy(alpha = (c ushr 24) / 255f * dim * (if (look == 1) .4f else 1f))
+                            val col = (if (hazeTint != 0L) Color(hazeTint) else hued(c, hue)).copy(alpha = (c ushr 24) / 255f * dim * (if (look == 1) .4f else 1f))
                             drawCircle(Brush.radialGradient(listOf(col, col.copy(alpha = 0f)), o, size.width * .75f), size.width * .75f, o)
                         }
                     }
@@ -215,7 +211,7 @@ fun Haze() {
 @Composable
 fun Pill(modifier: Modifier = Modifier, main: Boolean = false, onClick: () -> Unit, content: @Composable () -> Unit) {
     val skin = LocalSkin.current
-    val look = Modifier.clip(pill()).background(if (main) Accent.copy(alpha = if (look == 1) .8f else .92f) else skin.button).border(if (look == 1) 1.5.dp else 1.dp, skin.rim, pill())
+    val look = Modifier.clip(CircleShape).background(if (main) Accent.copy(alpha = .9f) else skin.button).border(1.dp, skin.rim, CircleShape)
     Box(modifier.press(onClick).heightIn(min = 48.dp).then(look), Alignment.Center) { content() }
 }
 
@@ -252,7 +248,7 @@ fun Sheet(title: String, onClose: () -> Unit, cancel: Boolean = true, ok: String
     val a = remember { Animatable(.86f) }
     LaunchedEffect(Unit) { a.animateTo(1f, spring(.7f, 280f)) }
     BackHandler(onBack = onClose)
-    val shape = RoundedCornerShape(soft(34).dp)
+    val shape = RoundedCornerShape(34.dp)
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (s.dark) .28f else .14f)).pointerInput(Unit) { detectTapGestures { onClose() } }
         .statusBarsPadding().navigationBarsPadding().imePadding().padding(22.dp), Alignment.Center) {
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().graphicsLayer { scaleX = a.value; scaleY = a.value }.glow(s.shadow, 34.dp, 30.dp)
@@ -292,7 +288,7 @@ fun Check(label: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fil
 
 @Composable
 fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Txt(title, 13, 800, Accent, Modifier.padding(start = 18.dp, top = 8.dp))
+    Txt(title, 13, 700, LocalSkin.current.mut, Modifier.padding(start = 18.dp, top = 8.dp))
     Column(Modifier.fillMaxWidth().rise(2).glass(34).padding(vertical = 4.dp), content = content)
 }
 
@@ -303,7 +299,7 @@ fun Line(label: String, value: String = "", toggle: Boolean? = null, onSwitch: (
         Txt(label, modifier = Modifier.weight(1f))
         if (toggle == null) {
             Txt(value, 13, color = mut, modifier = Modifier.padding(end = 8.dp))
-            Icon("M9 5l7 7-7 7", 3f, Accent, 18)
+            Icon("M9 5l7 7-7 7", 3f, mut, 18)
         } else {
             val track by animateColorAsState(if (toggle) Accent else Color(0xFF4A4858), label = "track")
             val x by animateDpAsState(if (toggle) 20.dp else 0.dp, spring(.7f, 280f), label = "knob")
@@ -333,7 +329,7 @@ fun Thumb(path: String, w: Int, h: Int, modifier: Modifier = Modifier, r: Int = 
             cache[path] = it
         }
     }
-    Box(modifier.size(w.dp, h.dp).clip(RoundedCornerShape(soft(r).dp)).background(Color(0xFF655B9B))) {
+    Box(modifier.size(w.dp, h.dp).clip(RoundedCornerShape(r.dp)).background(Color(0xFF655B9B))) {
         img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (mark) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(9.dp).clip(CircleShape).background(Accent))
     }
@@ -341,7 +337,7 @@ fun Thumb(path: String, w: Int, h: Int, modifier: Modifier = Modifier, r: Int = 
 
 @Composable
 fun Tag(t: Tier, modifier: Modifier) = Box(modifier.glow(Color(t.color).copy(alpha = .45f), 18.dp, 10.dp, 3.dp)
-    .clip(RoundedCornerShape(soft(18).dp)).background(Color(t.color).copy(alpha = if (look == 1) .18f else 1f)).border(if (look == 1) 2.dp else 0.dp, if (look == 1) Color(t.color) else Color.Transparent, RoundedCornerShape(soft(18).dp)), Alignment.Center) { Txt(t.name, 16, 800, if (look == 1) Color(t.color) else Color(ink(t.color)), lines = 1) }
+    .clip(RoundedCornerShape(18.dp)).background(Color(t.color)), Alignment.Center) { Txt(t.name, 16, 800, Color(ink(t.color)), lines = 1) }
 
 @Composable
 fun Choice(options: List<String>, selected: Int, set: (Int) -> Unit) =

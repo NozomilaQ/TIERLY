@@ -126,7 +126,7 @@ fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, qua
     x.scale(q, q)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     x.drawColor(if (look == 1) 0xFF030306.toInt() else if (dark) 0xFF090812.toInt() else 0xFFF1F0F8.toInt())
-    if (look == 0) listOf(Triple(150f, 60f, c.getSharedPreferences("s", 0).getLong("accent", 0xFFA08FFF).toInt() and 0xFFFFFF), Triple(w - 100f, h * .3f, 0xFF5D9E), Triple(200f, h * .75f, 0x35C9B0), Triple(w - 150f, h, 0x55A8FF)).forEach { (cx, cy, col) ->
+    if (look == 0) listOf(Triple(150f, 60f, 0xA08FFF), Triple(w - 100f, h * .3f, 0xFF5D9E), Triple(200f, h * .75f, 0x35C9B0), Triple(w - 150f, h, 0x55A8FF)).forEach { (cx, cy, col) ->
         p.shader = RadialGradient(cx, cy, 520f, col or 0x55000000, col, Shader.TileMode.CLAMP)
         x.drawRect(0f, 0f, w, h, p)
     }
