@@ -105,7 +105,7 @@ fun picture(c: android.content.Context, b: Board, style: Int, wide: Boolean, qua
     else if (top == 2) drawYear(c, b.copy(items = b.items.filter { it.done > 0 && SimpleDateFormat("yyyy", Locale.ENGLISH).format(Date(it.done)) ==
         SimpleDateFormat("yyyy", Locale.ENGLISH).format(Date(b.date)) }.ifEmpty { b.items }), style == 1, labels, tr("My year ", "Итоги года ") + SimpleDateFormat("yyyy", Locale.ENGLISH).format(Date(b.date)),
         plural(b.items.size, "item", "картинка", "картинки", "картинок"))
-    else drawBoard(c, b, style, meta(b, false), wide, quality, labels)
+    else drawBoard(c, b, style, meta(b, false), wide, quality, labels, look)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -150,6 +150,9 @@ fun App() {
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
     var low by remember { mutableStateOf(prefs.getBoolean("low", false)) }
     var guard by remember { mutableStateOf(prefs.getBoolean("guard", false)) }
+    var fx by remember { mutableStateOf(prefs.getBoolean("fx", true)) }
+    var part by rememberSaveable { mutableStateOf(0) }
+    remember { look = prefs.getInt("look", 0); accent = Color(prefs.getLong("accent", 0xFFA08FFF)); true }
     var unique by remember { mutableStateOf(prefs.getBoolean("unique", true)) }
     SideEffect { noCopies = unique }
     remember { ru = prefs.getBoolean("ru", Locale.getDefault().language == "ru"); true }
@@ -314,15 +317,21 @@ fun App() {
         dialog = {
             var name by remember { mutableStateOf("") }
             var kind by remember { mutableStateOf(0) }
+            var base by remember { mutableStateOf<List<Tier>?>(null) }
             Sheet(tr("New board", "Новая доска"), ::close, onOk = {
                 if (name.isNotBlank()) {
-                    val b = Board(uid(), name.trim(), listOf("S", "A", "B", "C", "D").mapIndexed { n, s -> Tier(s, BASE[n]) }, kind = KINDS[kind])
+                    val b = Board(uid(), name.trim(), base ?: listOf("S", "A", "B", "C", "D").mapIndexed { n, s -> Tier(s, BASE[n]) }, kind = KINDS[kind])
                     commit(boards + b)
                     openId = b.id
                 }
             }) {
                 Input(name, { name = it.take(60) }, tr("Board name", "Название доски"))
                 Choice(kinds(), kind) { kind = it }
+                templates(c).forEach { (title, tiers) ->
+                    Pill(Modifier.fillMaxWidth(), main = base == tiers, onClick = { base = if (base == tiers) null else tiers }) {
+                        Txt(tr("Tiers of ", "Тиры из «") + title + tr("", "»"), 13, 700, if (base == tiers) OnAccent else LocalSkin.current.fg)
+                    }
+                }
             }
         }
     }
@@ -330,8 +339,19 @@ fun App() {
         dialog = {
             var name by remember { mutableStateOf(b.name) }
             var sure by remember { mutableStateOf(false) }
-            Sheet(b.name, ::close, onOk = { change(b.copy(name = name.ifBlank { b.name })) }) {
+            var desc by remember { mutableStateOf(b.desc) }
+            var shape by remember { mutableStateOf(b.shape) }
+            var tint by remember { mutableStateOf(b.tint) }
+            Sheet(b.name, ::close, onOk = { change(b.copy(name = name.ifBlank { b.name }, desc = desc, shape = shape, tint = tint)) }) {
                 Input(name, { name = it.take(60) }, tr("Board name", "Название доски"))
+                Input(desc, { desc = it.take(160) }, tr("Description", "Описание"), lines = 2)
+                Choice(listOf(tr("Upright", "Вертикальные"), tr("Square", "Квадрат"), tr("Wide", "Широкие")), shape) { shape = it }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+                    (listOf(0L) + ACCENTS).forEach { colour ->
+                        Box(Modifier.size(32.dp).press { tint = colour }.clip(CircleShape).background(if (colour == 0L) LocalSkin.current.button else Color(colour))
+                            .border(if (tint == colour) 3.dp else 0.dp, if (tint == colour) LocalSkin.current.fg else Color.Transparent, CircleShape))
+                    }
+                }
                 Pill(Modifier.fillMaxWidth(), onClick = { change(b.copy(pinned = !b.pinned)); close() }) {
                     Txt(if (b.pinned) tr("Unpin", "Открепить") else tr("Pin to top", "Закрепить"), 16, 800)
                 }
@@ -350,10 +370,11 @@ fun App() {
             }
         }
     }
-    fun send(b: Board, style: Int, wide: Boolean, jpeg: Boolean, labels: Boolean, top: Int) {
+    fun send(b: Board, style: Int, wide: Boolean, jpeg: Boolean, labels: Boolean, top: Int, tall: Boolean) {
         scope.launch {
             val uri = withContext(Dispatchers.IO) {
-                runCatching { savePicture(c, picture(c, b, style, wide, if (low) .7f else 1f, labels, top), jpeg) }.getOrNull()
+                runCatching { val made = picture(c, b, style, wide, if (low) .7f else 1f, labels, top)
+                    savePicture(c, if (tall) story(made, style == 1) else made, jpeg) }.getOrNull()
             }
             if (uri == null) info(tr("Image not saved", "Картинка не сохранена"), tr("Could not create the image.", "Не удалось создать картинку."))
             else {
@@ -372,10 +393,11 @@ fun App() {
             var labels by remember { mutableStateOf(true) }
             var top by remember { mutableStateOf(0) }
             var more by remember { mutableStateOf(false) }
+            var tall by remember { mutableStateOf(false) }
             val preview by produceState<ImageBitmap?>(null, style, wide, labels, top) {
                 value = withContext(Dispatchers.IO) { runCatching { picture(c, b, style, wide, .5f, labels, top).asImageBitmap() }.getOrNull() }
             }
-            Sheet(tr("Export", "Экспорт"), ::close, ok = tr("Save and share", "Сохранить и отправить"), onOk = { send(b, style, wide, jpeg, labels, top) }) {
+            Sheet(tr("Export", "Экспорт"), ::close, ok = tr("Save and share", "Сохранить и отправить"), onOk = { send(b, style, wide, jpeg, labels, top, tall) }) {
                 Box(Modifier.fillMaxWidth().height(180.dp).animateContentSize(), Alignment.Center) {
                     preview?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 }
@@ -385,6 +407,7 @@ fun App() {
                 if (more) {
                     Choice(listOf(tr("No text", "Без подписей"), tr("With text", "С подписями")), if (labels) 1 else 0) { labels = it == 1 }
                     Choice(listOf("PNG", "JPEG"), if (jpeg) 1 else 0) { jpeg = it == 1 }
+                    Choice(listOf(tr("Normal", "Обычный"), tr("Story 9:16", "Сторис 9:16")), if (tall) 1 else 0) { tall = it == 1 }
                     Choice(listOf(tr("Whole list", "Весь список"), tr("Top 5", "Топ-5"), tr("My year", "Итоги")), top) { top = it }
                 }
             }
@@ -412,7 +435,8 @@ fun App() {
     CompositionLocalProvider(LocalSkin provides skin) {
         BoxWithConstraints(Modifier.fillMaxSize().background(skin.bg)) {
             val max = ((minOf(maxWidth.value, 640f) - 120) / 34).toInt().coerceIn(3, 7)
-            val soft = if (dialog != null || loading) 16.dp else 0.dp
+            SideEffect { hazeTint = boards.find { it.id == openId }?.tint ?: 0L }
+            val soft = if ((dialog != null || loading) && look != 2) 16.dp else 0.dp
             Box(Modifier.fillMaxSize().then(if (soft > 0.dp) Modifier.blur(soft) else Modifier)) {
             Haze()
             AnimatedContent(if (settings) "settings" else if (duel != null) "duel" else openId ?: "home", transitionSpec = {
@@ -422,29 +446,56 @@ fun App() {
                 Box(Modifier.fillMaxSize()) {
                     if (screen == "settings") Page {
                         Pill(Modifier.size(48.dp), onClick = { settings = false }) { BackIcon() }
-                        Txt(tr("Settings", "Настройки"), 38, 800, modifier = Modifier.padding(6.dp, 12.dp))
-                        Group(tr("Appearance", "Оформление")) {
-                            Line(tr("Theme", "Тема"), when (theme) { "dark" -> tr("dark", "Тёмная"); "light" -> tr("light", "Светлая"); else -> tr("auto", "Как в системе") }) {
-                                theme = when (theme) { "auto" -> "dark"; "dark" -> "light"; else -> "auto" }
-                                prefs.edit().putString("theme", theme).apply()
+                        Txt(tr("Settings", "Настройки"), 32, 800, modifier = Modifier.padding(6.dp, 8.dp))
+                        Choice(listOf(tr("Look", "Вид"), tr("Data", "Данные"), tr("About", "О нас")), part) { part = it }
+                        if (part == 0) {
+                            Group(tr("Style", "Стиль")) {
+                                Box(Modifier.padding(10.dp)) {
+                                    Choice(listOf(tr("Standard", "Стандартный"), tr("Neon", "Неон"), tr("Minimal", "Минимализм")), look) { look = it; prefs.edit().putInt("look", it).apply() }
+                                }
+                                Row(Modifier.fillMaxWidth().padding(14.dp), Arrangement.SpaceEvenly) {
+                                    ACCENTS.forEach { colour ->
+                                        Box(Modifier.size(38.dp).press { accent = Color(colour); prefs.edit().putLong("accent", colour).apply() }.clip(CircleShape).background(Color(colour))
+                                            .border(if (accent == Color(colour)) 3.dp else 0.dp, if (accent == Color(colour)) LocalSkin.current.fg else Color.Transparent, CircleShape))
+                                    }
+                                }
+                                Line(tr("Theme", "Тема"), when (theme) { "dark" -> tr("dark", "Тёмная"); "light" -> tr("light", "Светлая"); else -> tr("auto", "Как в системе") }) {
+                                    theme = when (theme) { "auto" -> "dark"; "dark" -> "light"; else -> "auto" }
+                                    prefs.edit().putString("theme", theme).apply()
+                                }
+                                Line(tr("Language", "Язык"), tr("English", "Русский")) { ru = !ru; put("ru", ru) }
                             }
-                            Line(tr("Language", "Язык"), tr("English", "Русский")) { ru = !ru; put("ru", ru) }
-                            Line(tr("Haptics", "Вибрация"), toggle = haptics) { haptics = !haptics; put("haptics", haptics) }
-                            Line(tr("No duplicates", "Запрет дубликатов"), toggle = unique) { unique = !unique; noCopies = unique; put("unique", unique) }
-                            Line(tr("Touch protection", "Защита от касаний"), toggle = guard) { guard = !guard; put("guard", guard) }
-                        }
-                        Group(tr("Data", "Данные")) {
-                            Line(tr("Auto copy", "Автокопия"), toggle = auto, onSwitch = { auto = !auto; put("auto", auto) }) { folder.launch(null) }
-                            Line(tr("Trash", "Корзина")) { trash() }
-                            Line(tr("Back up boards", "Резервная копия")) { saver.launch("tierly-backup.json") }
-                            Line(tr("Restore backup", "Восстановить копию")) { opener.launch(arrayOf("*/*")) }
-                            Line(tr("Export quality", "Качество экспорта"), if (low) tr("Standard", "Обычное") else tr("High", "Высокое")) { low = !low; put("low", low) }
-                        }
-                        Group(tr("About", "О приложении")) {
+                            Group(tr("Behaviour", "Поведение")) {
+                                Line(tr("Haptics", "Вибрация"), toggle = haptics) { haptics = !haptics; put("haptics", haptics) }
+                                Line(tr("Sounds and sparks", "Звуки и искры"), toggle = fx) { fx = !fx; put("fx", fx) }
+                                Line(tr("No duplicates", "Запрет дубликатов"), toggle = unique) { unique = !unique; noCopies = unique; put("unique", unique) }
+                                Line(tr("Touch protection", "Защита от касаний"), toggle = guard) { guard = !guard; put("guard", guard) }
+                            }
+                        } else if (part == 1) {
+                            Group(tr("Copies", "Копии")) {
+                                Line(tr("Auto copy", "Автокопия"), toggle = auto, onSwitch = { auto = !auto; put("auto", auto) }) { folder.launch(null) }
+                                val last = prefs.getLong("autoAt", 0)
+                                Line(tr("Restore last copy", "Вернуть из автокопии"), if (last == 0L) tr("none", "нет") else SimpleDateFormat("d MMM", if (ru) Locale("ru") else Locale.ENGLISH).format(Date(last))) {
+                                    prefs.getString("autoUri", null)?.let { old ->
+                                        scope.launch {
+                                            val found = withContext(Dispatchers.IO) { restore(c, android.net.Uri.parse(old)) }
+                                            if (found == null) info(tr("Restore failed", "Не удалось восстановить"), tr("The copy is no longer there.", "Копии больше нет на месте."))
+                                            else dialog = { Sheet(tr("Replace all boards?", "Заменить все доски?"), ::close, onOk = { commit(found) }) { Txt(tr("Current boards will be replaced.", "Текущие доски заменятся копией.")) } }
+                                        }
+                                    }
+                                }
+                                Line(tr("Back up boards", "Резервная копия")) { saver.launch("tierly-backup.json") }
+                                Line(tr("Restore backup", "Восстановить копию")) { opener.launch(arrayOf("*/*")) }
+                            }
+                            Group(tr("Other", "Прочее")) {
+                                Line(tr("Trash", "Корзина")) { trash() }
+                                Line(tr("Export quality", "Качество экспорта"), if (low) tr("Standard", "Обычное") else tr("High", "Высокое")) { low = !low; put("low", low) }
+                            }
+                        } else Group(tr("About", "О приложении")) {
                             Line(tr("Send feedback", "Отправить отзыв")) { runCatching { links.openUri("https://t.me/deadweight225") } }
                             Line(tr("Privacy policy", "Конфиденциальность")) {
-                                info(tr("Privacy policy", "Конфиденциальность"), tr("Your boards and pictures are stored only on this device. Tierly does not send them anywhere. Web search opens Bing, which receives your search words.",
-                                    "Доски и картинки хранятся только на этом устройстве. Tierly никуда их не отправляет. Поиск картинок использует Bing, и он получает ваш запрос."))
+                                info(tr("Privacy policy", "Конфиденциальность"), tr("Your boards and pictures are stored only on this device. Web search and TierMaker open their sites.",
+                                    "Доски и картинки хранятся только на этом устройстве. Поиск и TierMaker открывают свои сайты."))
                             }
                         }
                     } else if (screen == "duel") boards.find { it.id == duel }?.let { Duel(it, ::change) { duel = null } }
@@ -476,7 +527,7 @@ fun App() {
                             }
                         },
                         skipped = { info(tr("Some pictures were skipped", "Часть картинок пропущена"), tr("Some files could not be read.", "Некоторые файлы не удалось прочитать.")) },
-                        guard = guard, ask = { dialog = it }, close = ::close, duel = { duel = open.id }, view = { item ->
+                        guard = guard, ask = { dialog = it }, close = ::close, create = { commit(boards + it); openId = it.id }, duel = { duel = open.id }, view = { item ->
                             fun update(f: (List<Item>) -> List<Item>) { boards.find { it.id == open.id }?.let { change(it.copy(items = f(it.items))) } }
                             dialog = {
                                 PictureSheet(item, open.kind, ::close, { made -> update { list -> list.map { if (it.id == made.id) made.copy(tier = it.tier) else it } } }) {

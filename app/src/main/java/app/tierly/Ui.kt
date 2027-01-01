@@ -73,12 +73,15 @@ import kotlin.math.roundToInt
 val jakarta = FontFamily(listOf(500, 700, 800).map {
     Font(R.font.jakarta, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
 })
-val Accent = Color(0xFFA08FFF)
+var accent by mutableStateOf(Color(0xFFA08FFF))
+val Accent: Color get() = accent
+var look by mutableStateOf(0)           // 0 standard, 1 neon, 2 minimal
+var hazeTint by mutableStateOf(0L)      // background colour of the open board
 val OnAccent = Color(0xFF130D33)
 val Ease = CubicBezierEasing(.2f, .8f, .2f, 1f)
 
 class Skin(val dark: Boolean) {
-    val bg = if (dark) Color(0xFF090812) else Color(0xFFF1F0F8)
+    val bg = if (look == 1 && dark) Color(0xFF030306) else if (dark) Color(0xFF090812) else Color(0xFFF1F0F8)
     val fg = if (dark) Color(0xFFF4F3FA) else Color(0xFF17151F)
     val mut = if (dark) Color(0xFFAAA8BD) else Color(0xFF5D5A70)
     val solid = if (dark) Color(0xFF171524) else Color.White
@@ -86,9 +89,9 @@ class Skin(val dark: Boolean) {
     val line = if (dark) Color(0x26CDC4FF) else Color(0xE6FFFFFF)
     val hi = if (dark) Color(0x24FFFFFF) else Color.White
     val shadow = if (dark) Color(0x73000000) else Color(0x295A5096)
-    val button = if (dark) Color(0x2BFFFFFF) else Color(0xCCFFFFFF)
+    val button = if (dark) Color(0x1FFFFFFF) else Color(0xCCFFFFFF)
     val pane = if (dark) Color(0xB81C1B24) else Color(0xC2FFFFFF)       // panels over blurred content
-    val rim = Brush.verticalGradient(if (dark) listOf(Color(0x52FFFFFF), Color(0x0DFFFFFF), Color(0x0DFFFFFF), Color(0x38FFFFFF))
+    val rim = Brush.verticalGradient(if (dark) listOf(Color(0x26FFFFFF), Color(0x08FFFFFF), Color(0x08FFFFFF), Color(0x14FFFFFF))
         else listOf(Color.White, Color(0x66FFFFFF), Color(0x66FFFFFF), Color.White))
 }
 val LocalSkin = staticCompositionLocalOf { Skin(true) }
@@ -98,7 +101,7 @@ fun Txt(s: String, size: Int = 16, weight: Int = 500, color: Color = LocalSkin.c
     BasicText(s, modifier, TextStyle(color = color, fontSize = size.sp, fontFamily = jakarta, fontWeight = FontWeight(weight)), maxLines = lines)
 
 // Soft shadow drawn only outside the shape, so translucent glass stays clean.
-fun Modifier.glow(color: Color, r: Dp, blur: Dp = 18.dp, dy: Dp = 8.dp) = drawWithCache {
+fun Modifier.glow(color: Color, r: Dp, blur: Dp = 18.dp, dy: Dp = 8.dp) = if (look == 2) this else drawWithCache {
     val shape = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(r.toPx()))) }
     val p = android.graphics.Paint()
     p.color = color.toArgb()
@@ -116,7 +119,7 @@ fun Modifier.glass(r: Int, tint: Color? = null): Modifier {
     val shape = RoundedCornerShape(r.dp)
     val brush = if (tint != null) Brush.linearGradient(listOf(tint.copy(alpha = .24f).compositeOver(s.glass), tint.copy(alpha = .07f).compositeOver(s.glass)))
     else Brush.verticalGradient(listOf(s.pane.copy(alpha = .46f), s.pane.copy(alpha = .34f)))
-    return glow(s.shadow, r.dp).clip(shape).background(brush).border(1.dp, s.rim, shape)
+    return glow(s.shadow, r.dp).clip(shape).background(brush).then(if (look == 1 && tint != null) Modifier.border(2.dp, tint, shape) else Modifier.border(1.dp, s.rim, shape))
 }
 
 @Composable
@@ -173,6 +176,7 @@ fun hued(c: Long, by: Float): Color {
 
 @Composable
 fun Haze() {
+    if (look == 2) return
     val dim = if (LocalSkin.current.dark) 1f else .6f
     LaunchedEffect(Unit) {
         var last = withFrameMillis { it }
@@ -189,7 +193,7 @@ fun Haze() {
                     scale(1f + .18f * p) {
                         blobs.forEach { (c, x, y) ->
                             val o = Offset(size.width * x, size.height * y)
-                            val col = hued(c, hue).copy(alpha = (c ushr 24) / 255f * dim)
+                            val col = (if (hazeTint != 0L) Color(hazeTint) else hued(c, hue)).copy(alpha = (c ushr 24) / 255f * dim * (if (look == 1) .4f else 1f))
                             drawCircle(Brush.radialGradient(listOf(col, col.copy(alpha = 0f)), o, size.width * .75f), size.width * .75f, o)
                         }
                     }

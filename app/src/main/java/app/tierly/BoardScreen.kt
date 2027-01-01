@@ -101,11 +101,13 @@ fun Cells(tray: Boolean, content: @Composable () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> Unit, share: () -> Unit, rename: (Int) -> Unit, edit: () -> Unit, skipped: () -> Unit, duel: () -> Unit, view: (Item) -> Unit,
-    guard: Boolean, ask: (@Composable () -> Unit) -> Unit, close: () -> Unit) {
+    guard: Boolean, ask: (@Composable () -> Unit) -> Unit, close: () -> Unit, create: (Board) -> Unit) {
     var picked by remember { mutableStateOf<Set<String>?>(null) }
     var filter by remember { mutableStateOf(0) }
     val states = listOf("", "done", "dropped", "wish")
     var show by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(0) }
+    val bump = remember { mutableStateMapOf<String, Int>() }
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
     val dp = LocalDensity.current.density
@@ -127,7 +129,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
     var moves by remember { mutableStateOf(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         scope.launch {
-            val added = withContext(Dispatchers.IO) { uris.mapNotNull { importImage(c, it) } }
+            val added = withContext(Dispatchers.IO) { uris.mapNotNull { importImage(c, it, RATIOS[latest.shape]) } }
             val fresh = withContext(Dispatchers.IO) { unseen(latest.items, added) }
             change(latest.copy(items = latest.items + fresh))
             if (fresh.size < added.size) Toast.makeText(c, tr("Duplicates skipped: ", "Повторы пропущены: ") + (added.size - fresh.size), Toast.LENGTH_SHORT).show()
@@ -135,6 +137,23 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         }
     }
     fun rowAt(p: Offset): Int? = if (rows[-1]?.contains(p) == true) -1 else rows.entries.find { it.value.contains(p) }?.key
+    fun makeClip() {
+        android.widget.Toast.makeText(c, tr("Making the video…", "Делаю видео…"), android.widget.Toast.LENGTH_SHORT).show()
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) { makeVideo(c, latest) }
+            if (uri == null) android.widget.Toast.makeText(c, tr("Could not make the video", "Не удалось сделать видео"), android.widget.Toast.LENGTH_SHORT).show()
+            else {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("video/mp4").putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                c.startActivity(android.content.Intent.createChooser(send, null))
+            }
+        }
+    }
+    // Sparks and a sound when a picture reaches the top tier.
+    fun cheer(tier: Int, at: Offset) {
+        if (tier != 0 || !c.getSharedPreferences("s", 0).getBoolean("fx", true)) return
+        sound()
+        crumble(Rect(at.x - 40 * dp, at.y - 40 * dp, at.x + 40 * dp, at.y + 40 * dp), null, listOf(Color(0xFFFFC83D), Color(0xFFFFE9A6), Accent), 9, 9)
+    }
     fun move(id: String, tier: Int) {
         val item = latest.items.find { it.id == id } ?: return
         sel = null
@@ -148,6 +167,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         hot = null
         if (guard) sel = null
         val item = latest.items.find { it.id == id } ?: return
+        bump[id] = (bump[id] ?: 0) + 1
         memory[id] = Offset(pos.x - 26 * dp, pos.y - 14 * dp + scroll.value)
         moves++
         val row = rowAt(finger) ?: return
@@ -157,6 +177,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         val rest = latest.items - item
         val before = rest.indexOfFirst { spots[it.id]?.contains(finger) == true }
         if (before < 0 && row == item.tier) return
+        cheer(row, finger)
         val at = if (before < 0) rest.size else if (row == item.tier && before >= from) before + 1 else before
         buzz(2)
         change(latest.copy(items = rest.take(at) + item.copy(tier = row) + rest.drop(at)))
@@ -193,9 +214,9 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                         .then(shine).glass(24, color).then(edge).tap { sel?.let { move(it, n) } }.animateContentSize(spring(.88f, 160f)).padding(5.dp)) {
                         Cells(n < 0) {
                             b.items.filter { it.tier == n && (filter == 0 || it.status == states[filter]) }.forEach { item ->
-                                key(item.id, moves) {
+                                key(item.id, bump[item.id] ?: 0) {
                                     val chosen = if (sel == item.id || picked?.contains(item.id) == true) Modifier.glow(Accent.copy(alpha = .55f), 13.dp, 14.dp, 6.dp).border(3.dp, Accent, RoundedCornerShape(13.dp)) else Modifier
-                                    Thumb(item.path, 46, 60, Modifier
+                                    Thumb(item.path, SHAPES[b.shape].first, SHAPES[b.shape].second, Modifier
                                         .onGloballyPositioned { spots[item.id] = it.boundsInRoot() }
                                         .flip(item.id, memory, scroll, n >= 0)
                                         .graphicsLayer {
@@ -253,19 +274,38 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                 Pill(Modifier.size(48.dp), onClick = share) { Icon("M12 15V4M8 8l4-4 4 4M5 13v6h14v-6") }
                 Pill(Modifier.size(48.dp), onClick = {
                     ask {
-                        @Composable fun Action(label: String, run: () -> Unit) = Pill(Modifier.fillMaxWidth(), onClick = { close(); run() }) { Txt(label, 15, 800) }
+                        val actions = listOf(
+                            Triple("M12 15V4M8 8l4-4 4 4M5 13v6h14v-6", tr("Share", "Поделиться")) { share() },
+                            Triple("M4 6h16M4 12h16M4 18h16", tr("Tiers", "Тиры")) { edit() },
+                            Triple("M7 5v14M17 5v14M3 12h8M13 12h8", tr("Duel", "Дуэль")) { duel() },
+                            Triple("M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 15l2 2 4-4", tr("Select", "Выбрать")) { sel = null; picked = emptySet() },
+                            Triple("M7 5l12 7-12 7z", tr("Show", "Показ")) { show = true },
+                            Triple("M5 20V11M12 20V4M19 20v-6", tr("Stats", "Статистика")) { ask { StatsSheet(latest, close) } },
+                            Triple("M8 4h8v5a4 4 0 0 1-8 0zM12 13v5M8 20h8M4 6h4M16 6h4", tr("Tournament", "Турнир")) { mode = 1 },
+                            Triple("M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6M4 20L20 4", tr("Blind", "Вслепую")) { mode = 2 },
+                            Triple("M5 5h14v14H5zM9 9h.1M15 15h.1M15 9h.1M9 15h.1", tr("Random", "Случайная")) { ask { RandomSheet(latest, close) } },
+                            Triple("M4 6h11v12H4zM15 10l5-3v10l-5-3", tr("Video", "Видео")) { makeClip() },
+                            Triple("M6 4h12v16l-6-4-6 4z", tr("Template", "Шаблон")) { saveTemplate(c, latest); android.widget.Toast.makeText(c, tr("Tiers saved", "Тиры сохранены"), android.widget.Toast.LENGTH_SHORT).show() })
                         Sheet(b.name, close, cancel = false, ok = tr("Close", "Закрыть")) {
-                            Action(tr("Tiers", "Тиры"), edit)
-                            Action(tr("Duel", "Дуэль"), duel)
-                            Action(tr("Select several", "Выбрать несколько")) { sel = null; picked = emptySet() }
-                            Action(tr("Presentation", "Презентация")) { show = true }
-                            Action(tr("Statistics", "Статистика")) { ask { StatsSheet(latest, close) } }
+                            actions.chunked(3).forEach { line ->
+                                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                                    line.forEach { (icon, label, run) ->
+                                        Column(Modifier.weight(1f).press { close(); run() }.clip(RoundedCornerShape(22.dp)).background(LocalSkin.current.button).padding(vertical = 14.dp),
+                                            Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                                            Icon(icon, 2f, Accent, 26)
+                                            Txt(label, 11, 700, lines = 1)
+                                        }
+                                    }
+                                    repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
                         }
                     }
                 }) { DotsIcon() }
                 }
             }
             Txt(b.name, 38, 800, modifier = Modifier.padding(6.dp, 12.dp, 6.dp, 0.dp))
+            if (b.desc.isNotEmpty()) Txt(b.desc, 14, modifier = Modifier.padding(horizontal = 6.dp))
             Txt(meta(b), 12, color = LocalSkin.current.mut, modifier = Modifier.padding(horizontal = 6.dp))
             if (b.kind != "other" && (filter != 0 || b.items.any { it.status.isNotEmpty() })) Choice(listOf(tr("All", "Все"),
                 if (b.kind == "films") tr("Watched", "Смотрел") else tr("Done", "Прошёл"), tr("Dropped", "Бросил"), tr("Wish", "Хочу")), filter) { filter = it }
@@ -327,6 +367,14 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         }
         if (search) WebSearch({ search = false }) { change(latest.copy(items = latest.items + unseen(latest.items, listOf(it)))) }
         if (show) Present(b) { show = false }
+        if (mode == 1) Tournament(b, { mode = 0 }) { top ->
+            scope.launch {
+                val uri = withContext(Dispatchers.IO) { runCatching { savePicture(c, drawTop(c, top, true, true, false, b.name), false) }.getOrNull() } ?: return@launch
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/png").putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                c.startActivity(android.content.Intent.createChooser(send, null))
+            }
+        }
+        if (mode == 2) Blind(b, { mode = 0 }) { made -> mode = 0; create(made) }
         b.items.find { it.id == drag }?.let {
             Thumb(it.path, 52, 68, Modifier
                 .offset { IntOffset((pos.x - origin.x - 26 * dp).roundToInt(), (pos.y - origin.y - 14 * dp).roundToInt()) }

@@ -18,7 +18,7 @@ data class Tier(val name: String, val color: Long)
 data class Item(val id: String, val name: String, val tier: Int, val path: String, val note: String = "",
     val rating: Int = 0, val status: String = "", val done: Long = 0)
 data class Board(val id: String, val name: String, val tiers: List<Tier>, val items: List<Item> = emptyList(),
-    val closed: Boolean = false, val date: Long = System.currentTimeMillis(), val pinned: Boolean = false, val kind: String = "games")
+    val closed: Boolean = false, val date: Long = System.currentTimeMillis(), val pinned: Boolean = false, val kind: String = "games", val desc: String = "", val shape: Int = 0, val tint: Long = 0)
 
 val PAL = listOf(0xFFFF6B5A, 0xFFFF5D9E, 0xFFFFA53D, 0xFFF5D547, 0xFFB5D94C, 0xFF72C96A, 0xFF35C9B0, 0xFF55A8FF, 0xFF6C7BFF, 0xFFA08FFF, 0xFFD17CF0, 0xFF9A98AB)
 val BASE = listOf(PAL[0], PAL[2], PAL[3], PAL[5], PAL[7])
@@ -28,7 +28,7 @@ fun ink(c: Long): Long = if ((c shr 16 and 255) * .299 + (c shr 8 and 255) * .58
 
 // The backup format is the same as in the web version, so boards can be moved over.
 private fun toJson(list: List<Board>, embed: Boolean) = JSONArray(list.map { b ->
-    JSONObject().put("id", b.id).put("name", b.name).put("closed", b.closed).put("pinned", b.pinned).put("kind", b.kind).put("date", b.date)
+    JSONObject().put("id", b.id).put("name", b.name).put("closed", b.closed).put("pinned", b.pinned).put("kind", b.kind).put("desc", b.desc).put("shape", b.shape).put("tint", b.tint).put("date", b.date)
         .put("tiers", JSONArray(b.tiers.map { it.name }))
         .put("colors", JSONArray(b.tiers.map { "#%06x".format(it.color and 0xFFFFFF) }))
         .put("items", JSONArray(b.items.map { i ->
@@ -56,7 +56,7 @@ private fun fromJson(c: Context, a: JSONArray) = List(a.length()) { n ->
                 f.path
             }
             Item(i.getString("id"), i.optString("name").takeIf { caption(it) } ?: "", i.getInt("tier"), path, i.optString("note"), i.optInt("rating"), i.optString("status"), i.optLong("done"))
-        }, b.optBoolean("closed"), b.optLong("date", System.currentTimeMillis()), b.optBoolean("pinned"), b.optString("kind").ifEmpty { "games" })
+        }, b.optBoolean("closed"), b.optLong("date", System.currentTimeMillis()), b.optBoolean("pinned"), b.optString("kind").ifEmpty { "games" }, b.optString("desc"), b.optInt("shape").coerceIn(0, 2), b.optLong("tint"))
 }
 
 fun load(c: Context): List<Board> = runCatching { fromJson(c, JSONArray(File(c.filesDir, "boards3.json").readText())) }.getOrDefault(emptyList())
@@ -75,7 +75,7 @@ fun restore(c: Context, uri: Uri): List<Board>? = runCatching {
     fromJson(c, boards)
 }.getOrNull()
 
-private fun cover(b: Bitmap): Bitmap {
+private fun cover(b: Bitmap, ratio: Float): Bitmap {
     fun dark(p: Int) = Color.red(p) * .299 + Color.green(p) * .587 + Color.blue(p) * .114 < 40
     fun column(x: Int) = (0 until b.height step 4).let { ys -> ys.count { dark(b.getPixel(x, it)) } > ys.count() * .92 }
     fun line(y: Int) = (0 until b.width step 4).let { xs -> xs.count { dark(b.getPixel(it, y)) } > xs.count() * .92 }
@@ -89,20 +89,20 @@ private fun cover(b: Bitmap): Bitmap {
     while (bottom > b.height * .7 && line(bottom - 1)) bottom--
     var w = right - left
     var h = bottom - top
-    if (w * 4 > h * 3) { val to = maxOf(1, h * 3 / 4); left += (w - to) / 2; w = to }
-    else { val to = maxOf(1, w * 4 / 3); top += (h - to) / 2; h = minOf(h, to) }
+    if (w > h * ratio) { val to = maxOf(1, (h * ratio).toInt()); left += (w - to) / 2; w = to }
+    else { val to = maxOf(1, minOf(h, (w / ratio).toInt())); top += (h - to) / 2; h = to }
     val cut = Bitmap.createBitmap(b, left, top, w, h)
     return if (h <= 640) cut else Bitmap.createScaledBitmap(cut, maxOf(1, w * 640 / h), 640, true)
 }
 
-fun importImage(c: Context, u: Uri): Item? = runCatching {
+fun importImage(c: Context, u: Uri, ratio: Float = .75f): Item? = runCatching {
     val bm = ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, u)) { d, info, _ ->
         val k = minOf(1f, 960f / maxOf(info.size.width, info.size.height))
         d.setTargetSize(maxOf(1, (info.size.width * k).toInt()), maxOf(1, (info.size.height * k).toInt()))
         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }
     val f = File(c.filesDir, "${uid()}.img")
-    f.outputStream().use { cover(bm).compress(Bitmap.CompressFormat.JPEG, 85, it) }
+    f.outputStream().use { cover(bm, ratio).compress(Bitmap.CompressFormat.JPEG, 85, it) }
     var name = ""
     c.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) name = it.getString(0).orEmpty().substringBeforeLast('.')
@@ -110,7 +110,8 @@ fun importImage(c: Context, u: Uri): Item? = runCatching {
     Item(uid(), if (caption(name)) name else "", -1, f.path)
 }.getOrNull()
 
-fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, quality: Float, labels: Boolean): Bitmap {
+fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, quality: Float, labels: Boolean, look: Int = 0): Bitmap {
+    val ih = listOf(125f, 96f, 64f)[b.shape]
     val dark = style == 1
     val rows = b.tiers.indices.map { t -> b.items.filter { it.tier == t } }
     val longest = rows.maxOfOrNull { it.size } ?: 0
@@ -118,14 +119,14 @@ fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, qua
     val w = if (wide) maxOf(1000f, 205f + per * 113) else 1000f
     val lines = rows.map { maxOf(1, (it.size + per - 1) / per) }
     val head = if (labels) 170f else 24f
-    val h = head + 30f + lines.sumOf { it * 139 + 28 }
+    val h = head + 30f + lines.sumOf { (it * (ih + 14) + 28).toInt() }
     val q = minOf(quality, 8000f / w, 8000f / h)
     val out = Bitmap.createBitmap((w * q).toInt(), (h * q).toInt(), Bitmap.Config.ARGB_8888)
     val x = Canvas(out)
     x.scale(q, q)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    x.drawColor(if (dark) 0xFF090812.toInt() else 0xFFF1F0F8.toInt())
-    listOf(Triple(150f, 60f, 0xA08FFF), Triple(w - 100f, h * .3f, 0xFF5D9E), Triple(200f, h * .75f, 0x35C9B0), Triple(w - 150f, h, 0x55A8FF)).forEach { (cx, cy, col) ->
+    x.drawColor(if (look == 1) 0xFF030306.toInt() else if (dark) 0xFF090812.toInt() else 0xFFF1F0F8.toInt())
+    if (look == 0) listOf(Triple(150f, 60f, 0xA08FFF), Triple(w - 100f, h * .3f, 0xFF5D9E), Triple(200f, h * .75f, 0x35C9B0), Triple(w - 150f, h, 0x55A8FF)).forEach { (cx, cy, col) ->
         p.shader = RadialGradient(cx, cy, 520f, col or 0x55000000, col, Shader.TileMode.CLAMP)
         x.drawRect(0f, 0f, w, h, p)
     }
@@ -149,7 +150,7 @@ fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, qua
     rows.forEachIndexed { t, items ->
         val tier = b.tiers[t]
         val col = tier.color.toInt()
-        val rh = lines[t] * 139f + 14
+        val rh = lines[t] * (ih + 14) + 14
         val r = RectF(24f, y, w - 24f, y + rh)
         p.color = if (dark) 0x1C968CC8 else 0x99FFFFFF.toInt()
         x.drawRoundRect(r, 48f, 48f, p)
@@ -161,6 +162,13 @@ fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, qua
         p.strokeWidth = 2f
         p.color = if (dark) 0x30CDC4FF else -1
         x.drawRoundRect(r, 48f, 48f, p)
+        if (look == 1) {
+            p.color = col
+            p.strokeWidth = 5f
+            p.setShadowLayer(22f, 0f, 0f, col)
+            x.drawRoundRect(r, 48f, 48f, p)
+            p.clearShadowLayer()
+        }
         p.style = Paint.Style.FILL
         p.color = col
         p.setShadowLayer(24f, 0f, 0f, col and 0xFFFFFF or 0x88000000.toInt())
@@ -170,11 +178,11 @@ fun drawBoard(c: Context, b: Board, style: Int, meta: String, wide: Boolean, qua
         items.forEachIndexed item@{ n, item ->
             val bm = BitmapFactory.decodeFile(item.path) ?: return@item
             val left = 170f + n % per * 113
-            val top = y + 14 + n / per * 139
-            val dst = RectF(left, top, left + 96, top + 125)
-            val k = maxOf(96f / bm.width, 125f / bm.height)
+            val top = y + 14 + n / per * (ih + 14)
+            val dst = RectF(left, top, left + 96, top + ih)
+            val k = maxOf(96f / bm.width, ih / bm.height)
             val sw = 96f / k
-            val sh = 125f / k
+            val sh = ih / k
             x.save()
             x.clipPath(Path().apply { addRoundRect(dst, 26f, 26f, Path.Direction.CW) })
             p.color = -1
