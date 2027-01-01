@@ -81,3 +81,30 @@ fun Present(b: Board, close: () -> Unit) {
         }
     }
 }
+
+fun kinds() = listOf(tr("Games", "Игры"), tr("Films", "Фильмы"), tr("Off-topic", "Оффтоп"))
+val KINDS = listOf("games", "films", "other")
+
+@Composable
+fun StatsSheet(b: Board, close: () -> Unit) {
+    Sheet(tr("Statistics", "Статистика"), close, cancel = false) {
+        Txt(plural(b.items.size, "item", "картинка", "картинки", "картинок"), 18, 800)
+        val most = b.tiers.indices.maxOfOrNull { t -> b.items.count { it.tier == t } }?.coerceAtLeast(1) ?: 1
+        b.tiers.forEachIndexed { n, t ->
+            val count = b.items.count { it.tier == n }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Tag(t, Modifier.size(32.dp))
+                Box(Modifier.weight(1f)) { Box(Modifier.fillMaxWidth(count.toFloat() / most).height(12.dp).background(Color(t.color))) }
+                Txt("$count", 13, 800)
+            }
+        }
+        if (b.kind != "other") {
+            fun of(state: String) = b.items.count { it.status == state }
+            Txt((if (b.kind == "films") tr("Watched", "Просмотрено") else tr("Done", "Пройдено")) + ": " + of("done"), 15)
+            Txt(tr("Dropped", "Брошено") + ": " + of("dropped"), 15)
+            Txt(tr("In plans", "В планах") + ": " + of("wish"), 15)
+            val rated = b.items.filter { it.rating > 0 }
+            if (rated.isNotEmpty()) Txt(tr("Average rating", "Средняя оценка") + ": " + "%.1f".format(rated.map { it.rating }.average()) + " ★", 15)
+        }
+    }
+}

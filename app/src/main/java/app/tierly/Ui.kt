@@ -148,7 +148,7 @@ fun Icon(d: String, w: Float = 2.4f, color: Color = LocalSkin.current.fg, box: I
     }
 }
 @Composable
-fun Logo() = Canvas(Modifier.size(56.dp)) {
+fun Logo() = Canvas(Modifier.size(44.dp)) {
     scale(size.width / 56f, Offset.Zero) {
         drawRoundRect(Color(0xFF1D1A30), size = Size(56f, 56f), cornerRadius = CornerRadius(18f))
         rotate(14f, Offset(28.5f, 20.5f)) { drawRoundRect(Accent, Offset(17f, 9f), Size(23f, 23f), CornerRadius(7f)) }
@@ -161,7 +161,7 @@ fun Title() {
     val s = LocalSkin.current
     val x = -700f + (clock % 7f) / 7f * 1800f
     BasicText("Tierly", style = TextStyle(brush = Brush.linearGradient(listOf(s.fg, Accent, Color(0xFFFF7FB4), s.fg), Offset(x, 0f), Offset(x + 450f, 80f)),
-        fontSize = 44.sp, fontFamily = jakarta, fontWeight = FontWeight(800), letterSpacing = (-1.5).sp))
+        fontSize = 34.sp, fontFamily = jakarta, fontWeight = FontWeight(800), letterSpacing = (-1.5).sp))
 }
 
 fun hued(c: Long, by: Float): Color {
@@ -308,9 +308,21 @@ val cache = mutableMapOf<String, ImageBitmap>()
 
 @Composable
 fun Thumb(path: String, w: Int, h: Int, modifier: Modifier = Modifier, r: Int = 13, mark: Boolean = false) {
-    var img by remember(path) { mutableStateOf(cache[path]) }
-    LaunchedEffect(path) {
-        if (img == null) img = withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }?.also { cache[path] = it }
+    val need = (h * LocalDensity.current.density).toInt()
+    val id = "$path@$need"
+    var img by remember(id) { mutableStateOf(cache[id]) }
+    LaunchedEffect(id) {
+        if (img == null) img = withContext(Dispatchers.IO) {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(path, o)
+            o.inSampleSize = 1
+            while (o.outHeight / (o.inSampleSize * 2) >= need) o.inSampleSize *= 2
+            o.inJustDecodeBounds = false
+            android.graphics.BitmapFactory.decodeFile(path, o)?.asImageBitmap()
+        }?.also {
+            cache[id] = it
+            cache[path] = it
+        }
     }
     Box(modifier.size(w.dp, h.dp).clip(RoundedCornerShape(r.dp)).background(Color(0xFF655B9B))) {
         img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }

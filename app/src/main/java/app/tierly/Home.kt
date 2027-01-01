@@ -82,7 +82,7 @@ fun BoardCard(b: Board, i: Int, max: Int, toggle: () -> Unit, open: (Float) -> U
             Pill(Modifier.size(48.dp), onClick = menu) { DotsIcon() }
         }
     }
-    Box(Modifier.fillMaxWidth().onGloballyPositioned { centre = it.boundsInRoot().center.y; cardRects[b.id] = it.boundsInRoot() }.rise(i + 2).glass(40).tap(toggle).padding(12.dp)) {
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { centre = it.boundsInRoot().center.y; cardRects[b.id] = it.boundsInRoot() }.rise(i + 2).glass(30).tap(toggle).padding(8.dp)) {
         AnimatedContent(b.closed, transitionSpec = {
             (fadeIn(tween(420, 90)) + scaleIn(tween(420, 90), .96f)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) { _, _ -> spring(.88f, 160f) }
         }, label = "card") { closed ->

@@ -70,6 +70,8 @@ import kotlin.math.roundToInt
 
 
 var ru by mutableStateOf(false)
+var openRequest by mutableStateOf<String?>(null)
+var shortcut by mutableStateOf<String?>(null)
 var shared by mutableStateOf<List<android.net.Uri>>(emptyList())
 var loading by mutableStateOf(false)      // a template is downloading
 var incoming by mutableStateOf<android.net.Uri?>(null)   // a shared board waiting to be added
@@ -120,6 +122,14 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun receive(intent: Intent) {
+        if (intent.action == "app.tierly.OPEN") {
+            openRequest = intent.getStringExtra("board")
+            return
+        }
+        if (intent.action == "app.tierly.NEW" || intent.action == "app.tierly.ADD") {
+            shortcut = intent.action
+            return
+        }
         if (intent.type?.startsWith("image/") == true) {
             val many = intent.clipData
             shared = if (many != null) List(many.itemCount) { many.getItemAt(it).uri }.filter { it?.scheme == "content" } else emptyList()
@@ -162,7 +172,6 @@ fun App() {
     var settings by rememberSaveable { mutableStateOf(false) }
     var tiermaker by remember { mutableStateOf<String?>(null) }
     val links = LocalUriHandler.current
-    var tab by rememberSaveable { mutableStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var splash by rememberSaveable { mutableStateOf(true) }
     var originY by remember { mutableStateOf(.5f) }
@@ -382,6 +391,24 @@ fun App() {
         }
     }
 
+    val addPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { shared = it }
+    LaunchedEffect(openRequest) {
+        val id = openRequest ?: return@LaunchedEffect
+        openRequest = null
+        if (boards.any { it.id == id }) {
+            settings = false
+            duel = null
+            openId = id
+        }
+    }
+    LaunchedEffect(shortcut) {
+        val action = shortcut ?: return@LaunchedEffect
+        shortcut = null
+        settings = false
+        openId = null
+        if (action == "app.tierly.NEW") newBoard()
+        else addPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     CompositionLocalProvider(LocalSkin provides skin) {
         BoxWithConstraints(Modifier.fillMaxSize().background(skin.bg)) {
             val max = ((minOf(maxWidth.value, 640f) - 120) / 34).toInt().coerceIn(3, 7)
@@ -464,9 +491,7 @@ fun App() {
                             behind.record { this@drawWithContent.drawContent() }
                             drawLayer(behind)
                         }) {
-                            Row(Modifier.padding(8.dp, 36.dp, 8.dp, 0.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Logo(); Title() }
-                            Choice(listOf(tr("Boards", "Доски"), "Your Game Awards"), tab) { tab = it }
-                            if (tab == 1) Awards(boards, { dialog = it }, ::close) else {
+                            Row(Modifier.padding(8.dp, 4.dp, 8.dp, 0.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Logo(); Title() }
                             Txt(tr("Your boards", "Ваши доски") + " · ${boards.size}", 13, color = skin.mut, modifier = Modifier.padding(8.dp, 0.dp, 8.dp, 8.dp))
                             if (boards.isEmpty()) Txt(tr("No boards yet. Create your first one.", "Досок пока нет. Создайте первую."), modifier = Modifier.padding(8.dp))
                             if (boards.size > 1) Input(query, { query = it }, tr("Search boards and pictures", "Поиск по доскам и картинкам"))
@@ -479,7 +504,6 @@ fun App() {
                                         openId = b.id
                                     }, { menu(b) })
                                 }
-                            }
                             }
                             Spacer(Modifier.height(130.dp))
                         }

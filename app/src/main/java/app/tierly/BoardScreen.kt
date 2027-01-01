@@ -103,6 +103,8 @@ fun Cells(tray: Boolean, content: @Composable () -> Unit) {
 fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> Unit, share: () -> Unit, rename: (Int) -> Unit, edit: () -> Unit, skipped: () -> Unit, duel: () -> Unit, view: (Item) -> Unit,
     guard: Boolean, ask: (@Composable () -> Unit) -> Unit, close: () -> Unit) {
     var picked by remember { mutableStateOf<Set<String>?>(null) }
+    var filter by remember { mutableStateOf(0) }
+    val states = listOf("", "done", "dropped", "wish")
     var show by remember { mutableStateOf(false) }
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -190,7 +192,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                     Box(Modifier.fillMaxWidth().rise(n + 1).graphicsLayer { scaleX = k; scaleY = k }.onGloballyPositioned { rows[n] = it.boundsInRoot() }
                         .then(shine).glass(24, color).then(edge).tap { sel?.let { move(it, n) } }.animateContentSize(spring(.88f, 160f)).padding(5.dp)) {
                         Cells(n < 0) {
-                            b.items.filter { it.tier == n }.forEach { item ->
+                            b.items.filter { it.tier == n && (filter == 0 || it.status == states[filter]) }.forEach { item ->
                                 key(item.id, moves) {
                                     val chosen = if (sel == item.id || picked?.contains(item.id) == true) Modifier.glow(Accent.copy(alpha = .55f), 13.dp, 14.dp, 6.dp).border(3.dp, Accent, RoundedCornerShape(13.dp)) else Modifier
                                     Thumb(item.path, 46, 60, Modifier
@@ -257,6 +259,7 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                             Action(tr("Duel", "Дуэль"), duel)
                             Action(tr("Select several", "Выбрать несколько")) { sel = null; picked = emptySet() }
                             Action(tr("Presentation", "Презентация")) { show = true }
+                            Action(tr("Statistics", "Статистика")) { ask { StatsSheet(latest, close) } }
                         }
                     }
                 }) { DotsIcon() }
@@ -264,6 +267,8 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
             }
             Txt(b.name, 38, 800, modifier = Modifier.padding(6.dp, 12.dp, 6.dp, 0.dp))
             Txt(meta(b), 12, color = LocalSkin.current.mut, modifier = Modifier.padding(horizontal = 6.dp))
+            if (b.kind != "other" && (filter != 0 || b.items.any { it.status.isNotEmpty() })) Choice(listOf(tr("All", "Все"),
+                if (b.kind == "films") tr("Watched", "Смотрел") else tr("Done", "Прошёл"), tr("Dropped", "Бросил"), tr("Wish", "Хочу")), filter) { filter = it }
             b.tiers.indices.forEach { tierRow(it) }
             if (loose) Spacer(Modifier.height(130.dp))
             Spacer(Modifier.height(130.dp))
