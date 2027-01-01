@@ -137,10 +137,10 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
         }
     }
     fun rowAt(p: Offset): Int? = if (rows[-1]?.contains(p) == true) -1 else rows.entries.find { it.value.contains(p) }?.key
-    fun makeClip() {
+    fun makeClip(frames: Int, music: android.net.Uri?) {
         android.widget.Toast.makeText(c, tr("Making the video…", "Делаю видео…"), android.widget.Toast.LENGTH_SHORT).show()
         scope.launch {
-            val uri = withContext(Dispatchers.IO) { makeVideo(c, latest) }
+            val uri = withContext(Dispatchers.IO) { makeVideo(c, latest, frames, music) }
             if (uri == null) android.widget.Toast.makeText(c, tr("Could not make the video", "Не удалось сделать видео"), android.widget.Toast.LENGTH_SHORT).show()
             else {
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("video/mp4").putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -277,14 +277,22 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
                         val actions = listOf(
                             Triple("M12 15V4M8 8l4-4 4 4M5 13v6h14v-6", tr("Share", "Поделиться")) { share() },
                             Triple("M4 6h16M4 12h16M4 18h16", tr("Tiers", "Тиры")) { edit() },
-                            Triple("M7 5v14M17 5v14M3 12h8M13 12h8", tr("Duel", "Дуэль")) { duel() },
                             Triple("M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 15l2 2 4-4", tr("Select", "Выбрать")) { sel = null; picked = emptySet() },
+                            Triple("M7 8h10a4 4 0 0 1 4 4v3a2 2 0 0 1-4 1l-1-2H8l-1 2a2 2 0 0 1-4-1v-3a4 4 0 0 1 4-4M8 11v2M7 12h2", tr("Games", "Игры")) {
+                                ask {
+                                    @Composable fun Play(label: String, run: () -> Unit) = Pill(Modifier.fillMaxWidth(), onClick = { close(); run() }) { Txt(label, 15, 800) }
+                                    Sheet(tr("Games with the list", "Игры с тир-листом"), close, cancel = false, ok = tr("Close", "Закрыть")) {
+                                        Play(tr("Duel", "Дуэль"), duel)
+                                        Play(tr("Tournament", "Турнир")) { mode = 1 }
+                                        Play(tr("Blind ranking", "Вслепую")) { mode = 2 }
+                                        Play(tr("Against a friend", "Вдвоём с другом")) { mode = 3 }
+                                        Play(tr("Random pick", "Случайный выбор")) { ask { RandomSheet(latest, close) } }
+                                    }
+                                }
+                            },
                             Triple("M7 5l12 7-12 7z", tr("Show", "Показ")) { show = true },
                             Triple("M5 20V11M12 20V4M19 20v-6", tr("Stats", "Статистика")) { ask { StatsSheet(latest, close) } },
-                            Triple("M8 4h8v5a4 4 0 0 1-8 0zM12 13v5M8 20h8M4 6h4M16 6h4", tr("Tournament", "Турнир")) { mode = 1 },
-                            Triple("M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6M4 20L20 4", tr("Blind", "Вслепую")) { mode = 2 },
-                            Triple("M5 5h14v14H5zM9 9h.1M15 15h.1M15 9h.1M9 15h.1", tr("Random", "Случайная")) { ask { RandomSheet(latest, close) } },
-                            Triple("M4 6h11v12H4zM15 10l5-3v10l-5-3", tr("Video", "Видео")) { makeClip() },
+                            Triple("M4 6h11v12H4zM15 10l5-3v10l-5-3", tr("Video", "Видео")) { ask { VideoSheet(close, ::makeClip) } },
                             Triple("M6 4h12v16l-6-4-6 4z", tr("Template", "Шаблон")) { saveTemplate(c, latest); android.widget.Toast.makeText(c, tr("Tiers saved", "Тиры сохранены"), android.widget.Toast.LENGTH_SHORT).show() })
                         Sheet(b.name, close, cancel = false, ok = tr("Close", "Закрыть")) {
                             actions.chunked(3).forEach { line ->
@@ -375,6 +383,15 @@ fun BoardScreen(b: Board, titles: Boolean, back: () -> Unit, change: (Board) -> 
             }
         }
         if (mode == 2) Blind(b, { mode = 0 }) { made -> mode = 0; create(made) }
+        if (mode == 3) Blind(b, { mode = 0 }, true) { }
+        // Shown once, the first time a board is opened.
+        var hint by remember { mutableStateOf(c.getSharedPreferences("s", 0).getBoolean("hint", true)) }
+        if (hint && b.items.isNotEmpty()) Sheet(tr("How it works", "Как пользоваться"), { hint = false; c.getSharedPreferences("s", 0).edit().putBoolean("hint", false).apply() }, cancel = false) {
+            Txt(tr("Drag a picture into a tier.", "Перетащите картинку в тир."), 15)
+            Txt(tr("Hold it to see the name and the note.", "Зажмите её: название, заметка, оценка."), 15)
+            Txt(tr("Tap a tier letter to change it.", "Нажмите на букву тира, чтобы изменить его."), 15)
+            Txt(tr("Everything else is under •••.", "Всё остальное под кнопкой •••."), 15)
+        }
         b.items.find { it.id == drag }?.let {
             Thumb(it.path, 52, 68, Modifier
                 .offset { IntOffset((pos.x - origin.x - 26 * dp).roundToInt(), (pos.y - origin.y - 14 * dp).roundToInt()) }
